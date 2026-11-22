@@ -90,7 +90,12 @@ def main():
         assert b"Invalid value" in frame, frame[-6000:]
         frame = send(b"\x150.25\r")
         assert b"0.25" in frame, frame[-6000:]
-        send(b"\x1b", 0.4)
+        frame = send(b"q", 0.4)
+        assert b"VST3 editor:" not in frame, frame[-6000:]
+        frame = send(b"M")
+        assert b"Song matrix" in frame, frame[-6000:]
+        frame = send(b"m")
+        assert b"Mixer" in frame, frame[-6000:]
         frame = send(F1 + b"llllll" + b"j\r")
         assert b"VST3 editor:" in frame and b"0.25" in frame, frame[-6000:]
         frame = send(b"L")
@@ -115,7 +120,12 @@ def main():
         # The editor still owns its own keys once focus returns.
         frame = send(b"\x1b[C")
         assert b"VST3 editor:" in frame, frame[-6000:]
-        send(b"\x1b", 0.4)
+        frame = send(b"q", 0.4)
+        assert b"VST3 editor:" not in frame, frame[-6000:]
+        frame = send(b"M")
+        assert b"Song matrix" in frame, frame[-6000:]
+        frame = send(b"m")
+        assert b"Mixer" in frame, frame[-6000:]
         send(b"m")  # Inspector displays command status.
         frame = send(F1 + b"llllll" + b"jjjjj\r")
         assert b"track(s) play it" in frame, frame[-6000:]

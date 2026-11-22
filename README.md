@@ -357,7 +357,7 @@ shortcut of several presses in a row is written `<C-a><C-m>`.
 | `<C-s>` | Save the session or project |
 | `<C-f>` | Toggle the focused content pane fullscreen |
 | `<C-g>` | Show or hide the View sidebar |
-| `<S-m>` | Show or hide the song matrix |
+| `<S-m>` | Open and focus the song matrix |
 | `<C-S-m>` | Show or hide the spectrum analyzer |
 | `<C-S-a>` | Large spectrum / oscilloscope in the pattern pane |
 | `<S-p>` | Show or hide the virtual keyboard |
@@ -1148,7 +1148,7 @@ The source WAV/AIFF on disk is never rewritten.
 
 ### Mixer faders and MIDI recording
 
-Press `m` to show Mixer, then focus it with Tab from Pattern
+Press `m` to show and focus Mixer from Pattern or the song matrix
 view.
 `h/l` or Left/Right selects tracks. Each strip has a vertical volume fader beside
 its VU meter, with the 0–100 value underneath. `Shift+J/K` lowers/raises volume;
@@ -1580,6 +1580,9 @@ mlacker and the Mla plugins installed in `~/.local/plugins/VST3`.
 ## Use a master plugin
 
 ### Instrument parameter editor
+
+Press `q` or Escape to close the editor and return to the view beneath it.
+`Shift+M` opens the song matrix, and `m` opens and focuses Mixer.
 
 Select an entry in **View → Instruments**, then choose **Instrument → Open VST3
 editor**. This opens a terminal parameter editor over the Pattern pane (not the

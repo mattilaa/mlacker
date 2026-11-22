@@ -72,7 +72,7 @@ impl InstrumentEditor {
         if !self.active || (event.kind == InputKind::None && event.code == 0) { return; }
         var editing: bool = false;
         if self.sliders.len() > 0 { let selected: Slider = self.sliders[self.selected]; editing = selected.editing; }
-        if !editing && event.kind == InputKind::Menu && event.key == Key::Escape && event.code < 32 { output.midi_learn(-1, 0, 0); self.learning = false; self.active = false; return; }
+        if !editing && ((event.kind == InputKind::Menu && event.key == Key::Escape && event.code < 32) || (event.code == 113 && event.modifiers == 1)) { output.midi_learn(-1, 0, 0); self.learning = false; self.active = false; return; }
         if self.sliders.len() == 0 { return; }
         let learn_key: bool = (event.code == 76 && (event.modifiers == 1 || event.modifiers == 2)) || (event.code == 108 && event.modifiers == 2);
         if !editing && learn_key {
@@ -111,7 +111,7 @@ impl InstrumentEditor {
         let panel: Panel = Panel { title: self.title };
         let body: Rect = panel.paint_focused(surface, area, theme, self.focused);
         if body.width < 1 || body.height < 1 { return; }
-        if self.sliders.len() == 0 { surface.text(body, "No exposed parameters. Esc closes", theme.muted, theme.panel); return; }
+        if self.sliders.len() == 0 { surface.text(body, "No exposed parameters. q/Esc closes", theme.muted, theme.panel); return; }
         let rows: i32 = self.rows(area);
         let width: i32 = body.width < 26 ? body.width : 26;
         let visible: i32 = body.width / width;
@@ -131,7 +131,7 @@ impl InstrumentEditor {
             }
         }
         let selected: Slider = self.sliders[self.selected];
-        let info: str8 = selected.error != "" ? clone(selected.error) : format!("{}..{} {}{} | hjkl/arrows browse L learn J/K adjust Enter edit Esc close", selected.minimum, selected.maximum, selected.value_type, selected.read_only ? " read-only" : "");
+        let info: str8 = selected.error != "" ? clone(selected.error) : format!("{}..{} {}{} | hjkl/arrows browse L learn J/K adjust Enter edit q/Esc close", selected.minimum, selected.maximum, selected.value_type, selected.read_only ? " read-only" : "");
         if body.height > 1 { surface.text(Rect::new(body.x, body.y + body.height - 2, body.width, 1), info, theme.accent, theme.panel); }
         free(info);
         let columns: i32 = (i32(self.sliders.len()) + rows - 1) / rows;

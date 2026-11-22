@@ -2259,7 +2259,8 @@ pub fn run(options: &StartupOptions) -> i32 {
                 }
                 dirty = true;
             }
-            else if instrument_editor.active && instrument_editor.focused && !dialog.active && key.action == Action::None && !key.waiting {
+            else if instrument_editor.active && instrument_editor.focused && !dialog.active && key.action == Action::None && !key.waiting &&
+                !(event.code == 109 && event.modifiers == 1 && (instrument_editor.sliders.len() == 0 || !instrument_editor.sliders[instrument_editor.selected].editing)) {
                 instrument_editor.on_event(event, midi.output, panes[1].bounds); dirty = true;
             }
             else if sample_editor.active {
@@ -2610,7 +2611,10 @@ pub fn run(options: &StartupOptions) -> i32 {
             }
             else if key.action != Action::None || key.waiting { command = key.action; dirty = true; }
             else if event.code == 109 && event.modifiers == 1 && !(analyzer.active && focus.selected == 1) {
-                mixer.visible = !mixer.visible; dirty = true;
+                mixer.visible = !(focus.selected == 2 && mixer.visible && !sample.visible && !spectrum.visible && !keyboard.visible && !sampler.visible);
+                sample.visible = false; spectrum.visible = false; keyboard.visible = false; sampler.visible = false;
+                if fullscreen_pane == 1 { fullscreen_pane = -1; }
+                focus.selected = 2; mixer.bus_focus = false; instrument_editor.focused = false; dirty = true;
             }
             else if event.kind == InputKind::Menu && function_number(event.key) > 0 && event.modifiers == 1 {
                 menus.on_function_key(event.key);
@@ -3514,7 +3518,7 @@ pub fn run(options: &StartupOptions) -> i32 {
                 dirty = true;
             }
             else if command == Action::ViewSongMatrix {
-                matrix.visible = analyzer.active ? true : !matrix.visible; analyzer.active = false;
+                matrix.visible = true; analyzer.active = false; instrument_editor.release();
                 // A session with no song yet opens on one empty row to edit.
                 if matrix.visible && library.song.len() == 0 { library.matrix_insert_row(0, false); }
                 focus.selected = 1; mixer.bus_focus = false; instrument_editor.focused = false;
