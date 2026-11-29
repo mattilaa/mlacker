@@ -3,6 +3,7 @@ name: Build and Test
 on:
   push:
   pull_request:
+  workflow_call:
   workflow_dispatch:
     inputs:
       mlang_ref:
@@ -11,7 +12,7 @@ on:
         default: v0.4.4
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: build-and-test-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

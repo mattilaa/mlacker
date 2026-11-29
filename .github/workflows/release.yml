@@ -6,8 +6,8 @@ name: Release
 #
 # version.txt holds MAJOR.MINOR.PATCH. Tags vMAJOR.MINOR.PATCH[.BUILD]
 # build that exact version. Manual builds make drafts, optionally with the run
-# number; release_tag can rebuild an existing tag. A published tag release
-# proposes the next patch version as a separate reviewable PR.
+# number; release_tag can rebuild an existing tag. Dispatch on release/vX.Y.0
+# with candidate_sha to test, tag and publish a prepared minor release.
 #
 # Unsigned unless these repository secrets exist:
 #   MACOS_CERTIFICATES_P12           base64 .p12 with the Developer ID
@@ -32,6 +32,10 @@ on:
         description: Optional existing tag to rebuild (for example v0.3.1)
         required: false
         type: string
+      candidate_sha:
+        description: Full commit SHA to publish from release/vX.Y.0
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -41,8 +45,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tests:
+    if: github.event_name == 'push' || inputs.candidate_sha != ''
+    uses: ./.github/workflows/build.yml
+
   macos-pkg:
     name: macOS installer
+    needs: tests
+    if: >-
+      ${{ !cancelled() && (needs.tests.result == 'success' ||
+          (needs.tests.result == 'skipped' && github.event_name == 'workflow_dispatch' && !inputs.candidate_sha)) }}
     runs-on: macos-latest
     timeout-minutes: 150
     permissions:
@@ -56,16 +68,30 @@ jobs:
       - name: Check out mlacker
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          ref: ${{ inputs.release_tag && !inputs.candidate_sha && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
 
       - name: Version
         id: version
         env:
           BUILD_NUMBER_INPUT: ${{ inputs.build_number }}
           RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
         run: |
           args=()
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+          if [ -n "$CANDIDATE_SHA" ]; then
+            if [[ "$CANDIDATE_SHA" != "$GITHUB_SHA" || "$GITHUB_REF_TYPE" != branch ||
+                  ! "$GITHUB_REF_NAME" =~ ^release/v[0-9]+\.[0-9]+\.0$ ||
+                  -n "$RELEASE_TAG_INPUT" || "$BUILD_NUMBER_INPUT" == true ]]; then
+              echo "::error::Select the release/vX.Y.0 branch and enter its full SHA. Leave the draft options empty."
+              exit 1
+            fi
+            tag="${GITHUB_REF_NAME#release/}"
+            if ! grep -Eq '^- [^[:space:]]' "release-notes/$tag.md"; then
+              echo "::error::Add bulleted release notes in release-notes/$tag.md."
+              exit 1
+            fi
+            args+=(--release-tag "$tag")
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
             args+=(--release-tag "$GITHUB_REF_NAME")
           elif [ -n "$RELEASE_TAG_INPUT" ]; then
             args+=(--release-tag "$RELEASE_TAG_INPUT")
@@ -165,9 +191,14 @@ jobs:
           MLANG_COMMIT: ${{ steps.mlang.outputs.commit }}
           MLANG_SUBJECT: ${{ steps.mlang.outputs.subject }}
           SIGNED: ${{ steps.signing.outputs.enabled }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
         run: |
           notes="$RUNNER_TEMP/notes.md"
           {
+            if [ -n "$CANDIDATE_SHA" ]; then
+              cat "release-notes/$TAG.md"
+              printf '\n\n'
+            fi
             echo "mlacker $VERSION for macOS (Apple silicon), with the Mla VST3 plugins and the MLang toolchain"
             echo "(MLang v0.4.4 at [\`$MLANG_COMMIT\`](https://github.com/mattilaa/mlang/commit/$MLANG_COMMIT): $MLANG_SUBJECT)."
             echo
@@ -180,6 +211,48 @@ jobs:
               echo "or allow it under System Settings > Privacy & Security."
             fi
           } > "$notes"
+
+          if [ -n "$CANDIDATE_SHA" ]; then
+            branch=$(git ls-remote origin "$GITHUB_REF")
+            if [[ "$branch" != "$CANDIDATE_SHA"$'\t'"$GITHUB_REF" ]]; then
+              echo "::error::The release branch moved or was deleted. Dispatch again for its current commit."
+              exit 1
+            fi
+
+            tag_ref="refs/tags/$TAG"
+            existing_tag=$(git ls-remote origin "$tag_ref")
+            if [ -n "$existing_tag" ]; then
+              git fetch --no-tags origin "$tag_ref"
+              if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$CANDIDATE_SHA" ]]; then
+                echo "::error::$TAG already points to another commit."
+                exit 1
+              fi
+            fi
+
+            if release=$(gh release view "$TAG" --json isDraft,isPrerelease,assets); then
+              if [[ -z "$existing_tag" ]] || jq -e '.isDraft or .isPrerelease' <<< "$release" >/dev/null; then
+                echo "::error::An incompatible release already exists for $TAG."
+                exit 1
+              fi
+              for package in build/release/*.pkg; do
+                if ! jq -e --arg name "${package##*/}" '.assets | any(.name == $name)' <<< "$release" >/dev/null; then
+                  gh release upload "$TAG" "$package"
+                fi
+              done
+              exit 0
+            fi
+
+            if [ -z "$existing_tag" ]; then
+              git -c user.name='github-actions[bot]' \
+                  -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                  tag -a "$TAG" "$CANDIDATE_SHA" -m "mlacker $VERSION"
+              git push origin "$tag_ref"
+            fi
+            gh release create "$TAG" build/release/*.pkg --verify-tag \
+              --title "mlacker $VERSION" --notes-file "$notes"
+            exit 0
+          fi
+
           flags=""
           [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && flags="--draft"
           if gh release view "$TAG" >/dev/null 2>&1; then

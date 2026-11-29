@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the next patch version after a published GitHub release."""
+"""Prepare a minor release or advance the patch version after a tag release."""
 
 import argparse
 import json
@@ -15,6 +15,40 @@ VERSION_FILES = ("version.txt", "mlang.toml")
 
 def run(*args, cwd):
     return subprocess.check_output(args, cwd=cwd, text=True).strip()
+
+
+def clean_version_files(root):
+    if run("git", "status", "--porcelain", "--", *VERSION_FILES, cwd=root):
+        raise ValueError("version files have local changes; commit or stash them first")
+
+
+def write_version(root, version):
+    manifest_file = root / "mlang.toml"
+    manifest = manifest_file.read_text()
+    # Change only package metadata; leave dependency/plugin versions intact.
+    manifest = re.sub(r'(?ms)(^\[package\]\s*\n.*?^version\s*=\s*")[^"]+("\s*$)',
+                      lambda match: match[1] + version + match[2], manifest, count=1)
+    manifest_file.write_text(manifest)
+    (root / "version.txt").write_text(version + "\n")
+    print(f"Updated source version to {version}. Review and commit the diff.")
+
+
+def prepare_minor(root, tag):
+    if not re.fullmatch(rf"v{NUMBER}\.{NUMBER}\.0", tag):
+        raise ValueError("the minor release tag must use vMAJOR.MINOR.0 (no leading zeros)")
+    if run("git", "branch", "--show-current", cwd=root) != f"release/{tag}":
+        raise ValueError(f"prepare this version on branch release/{tag}")
+    clean_version_files(root)
+    current = source_version(root)
+    version = tag[1:]
+    if current == version:
+        print(f"Version is already {version}.")
+        return False
+    major, minor, _ = map(int, current.split("."))
+    if version != f"{major}.{minor + 1}.0":
+        raise ValueError(f"{tag} is not the next minor version after {current}")
+    write_version(root, version)
+    return True
 
 
 def bump(root, tag, assume_yes=False):
@@ -33,10 +67,8 @@ def bump(root, tag, assume_yes=False):
     if (release["tagName"] != tag or release["isDraft"] or
             release["isPrerelease"] or not release["publishedAt"]):
         raise ValueError("the tag must have a published, non-prerelease GitHub Release")
-    if run("git", "status", "--porcelain", "--", *VERSION_FILES, cwd=root):
-        raise ValueError("version files have local changes; commit or stash them first")
+    clean_version_files(root)
 
-    version_file = root / "version.txt"
     current_text = source_version(root)
     current = tuple(map(int, current_text.split(".")))
     if current > released:
@@ -56,26 +88,25 @@ def bump(root, tag, assume_yes=False):
             print("Cancelled; no files changed.")
             return False
 
-    manifest_file = root / "mlang.toml"
-    manifest = manifest_file.read_text()
-    # Change only package metadata; leave dependency/plugin versions intact.
-    manifest = re.sub(r'(?ms)(^\[package\]\s*\n.*?^version\s*=\s*")[^"]+("\s*$)',
-                      lambda match: match[1] + next_text + match[2], manifest, count=1)
-    manifest_file.write_text(manifest)
-    version_file.write_text(next_text + "\n")
-    print(f"Updated source version to {next_text}. Review and commit the diff.")
+    write_version(root, next_text)
     return True
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--release-tag", required=True, help="published release, e.g. v0.3.1")
+    operation = parser.add_mutually_exclusive_group(required=True)
+    operation.add_argument("--release-tag", help="published release, e.g. v0.3.1")
+    operation.add_argument("--prepare-minor", metavar="TAG",
+                           help="prepare the next minor version on release/TAG")
     parser.add_argument("--yes", action="store_true",
                         help="skip local prompt; automation must obtain confirmation by PR review")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     try:
-        bump(root, args.release_tag, args.yes)
+        if args.prepare_minor:
+            prepare_minor(root, args.prepare_minor)
+        else:
+            bump(root, args.release_tag, args.yes)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

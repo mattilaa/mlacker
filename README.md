@@ -231,6 +231,10 @@ options; change them with `-DMLACKER_RELEASE_VERSION=...` or
 `-DMLACKER_BUILD_NUMBER=...`. `MLACKER_AUTO_INCREMENT_BUILD=OFF` freezes the
 local counter, and `MLACKER_VERSION_BUILD` supplies its initial value.
 
+For an on-demand minor release with bulleted notes, follow the
+[release process](RELEASE_PROCESS.md). The Release workflow runs the build and
+tests on the selected release branch commit before tagging and publishing.
+
 Push a tag matching `version.txt`, such as `v0.3.1` or `v0.3.1.7`, to run
 `.github/workflows/release.yml`. The binary, installer and GitHub Release all
 use that exact version. A manual run creates a draft, optionally appending its

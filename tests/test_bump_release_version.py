@@ -133,6 +133,26 @@ class BumpReleaseVersionTests(unittest.TestCase):
             bump_script.bump(self.root, "v0.4.9", True)
         self.assertEqual(before, self.snapshot())
 
+    def test_prepare_minor_resets_patch_and_preserves_other_versions(self):
+        manifest = self.root / "mlang.toml"
+        manifest.write_text(manifest.read_text() + '\n[dependencies.example]\nversion = "1.2.3"\n')
+        self.commit()
+        self.git("switch", "-c", "release/v0.5.0")
+        self.assertTrue(bump_script.prepare_minor(self.root, "v0.5.0"))
+        self.assertEqual(bump_script.source_version(self.root), "0.5.0")
+        self.assertIn('[dependencies.example]\nversion = "1.2.3"', manifest.read_text())
+        self.commit()
+        self.assertFalse(bump_script.prepare_minor(self.root, "v0.5.0"))
+
+    def test_prepare_minor_rejects_wrong_branch_and_skipped_minor(self):
+        before = self.snapshot()
+        with self.assertRaises(ValueError):
+            bump_script.prepare_minor(self.root, "v0.5.0")
+        self.git("switch", "-c", "release/v0.6.0")
+        with self.assertRaises(ValueError):
+            bump_script.prepare_minor(self.root, "v0.6.0")
+        self.assertEqual(before, self.snapshot())
+
 
 if __name__ == "__main__":
     unittest.main()
