@@ -5,5 +5,4 @@ before editing C or C++ files and the [MLang formatting skill](.github/skills/ml
 before editing MLang files. Check the formatting of your edits before finishing.
 
 Use the [commit skill](.github/skills/mlacker-commit/SKILL.md) when drafting
-commit messages. For release requests, follow the [release process](RELEASE_PROCESS.md)
-and its preparation, verification, and publishing skills.
+commit messages. For release requests, use the [mlacker-release skill](.agents/skills/mlacker-release/SKILL.md).

@@ -24,7 +24,7 @@ class BumpReleaseVersionTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         (self.root / "version.txt").write_text("0.4.9\n")
         (self.root / "mlang.toml").write_text('[package]\nname = "mlacker"\nversion = "0.4.9"\n')
-        self.git("init", "-q")
+        self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "test@example.com")
         self.git("config", "user.name", "Test")
         self.commit()
@@ -137,7 +137,6 @@ class BumpReleaseVersionTests(unittest.TestCase):
         manifest = self.root / "mlang.toml"
         manifest.write_text(manifest.read_text() + '\n[dependencies.example]\nversion = "1.2.3"\n')
         self.commit()
-        self.git("switch", "-c", "release/v0.5.0")
         self.assertTrue(bump_script.prepare_minor(self.root, "v0.5.0"))
         self.assertEqual(bump_script.source_version(self.root), "0.5.0")
         self.assertIn('[dependencies.example]\nversion = "1.2.3"', manifest.read_text())
@@ -146,9 +145,10 @@ class BumpReleaseVersionTests(unittest.TestCase):
 
     def test_prepare_minor_rejects_wrong_branch_and_skipped_minor(self):
         before = self.snapshot()
+        self.git("switch", "-c", "release/v0.5.0")
         with self.assertRaises(ValueError):
             bump_script.prepare_minor(self.root, "v0.5.0")
-        self.git("switch", "-c", "release/v0.6.0")
+        self.git("switch", "main")
         with self.assertRaises(ValueError):
             bump_script.prepare_minor(self.root, "v0.6.0")
         self.assertEqual(before, self.snapshot())

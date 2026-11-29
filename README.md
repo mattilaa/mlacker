@@ -232,23 +232,19 @@ options; change them with `-DMLACKER_RELEASE_VERSION=...` or
 local counter, and `MLACKER_VERSION_BUILD` supplies its initial value.
 
 For an on-demand minor release with bulleted notes, follow the
-[release process](RELEASE_PROCESS.md). The Release workflow runs the build and
-tests on the selected release branch commit before tagging and publishing.
+[release process](RELEASE_PROCESS.md). Test the selected changes on a release
+branch, promote the passing commit to main, and then bump the version. The
+Release workflow tests the versioned main commit before tagging and publishing.
 
-Push a tag matching `version.txt`, such as `v0.3.1` or `v0.3.1.7`, to run
-`.github/workflows/release.yml`. The binary, installer and GitHub Release all
-use that exact version. A manual run creates a draft, optionally appending its
-run number; the optional `release_tag` input rebuilds an existing tag. A tag
-and a separate run number cannot be combined.
+Dispatch Release with `candidate_sha` to publish. A manual run without that
+input creates a draft or uploads a rebuilt installer to an existing release.
+Use `release_tag` to select an existing tag or `build_number` to append the
+run number to a draft version.
 
-After a published tag release, the workflow opens a PR proposing the next
-patch version in `version.txt` and `mlang.toml`. Merge that PR to confirm the
-bump. Reruns reuse an existing proposal and leave a newer development version
-alone. GitHub Actions must be allowed to create pull requests in the repository's
-Actions settings. You can also prepare the proposal locally after a release:
+To advance the development patch version after a published release, run:
 
 ```sh
-python3 scripts/bump_release_version.py --release-tag v0.3.1
+python3 scripts/bump_release_version.py --release-tag v0.4.0
 ```
 
 The local command verifies the published release and asks before editing files;

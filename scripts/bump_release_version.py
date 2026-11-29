@@ -36,8 +36,8 @@ def write_version(root, version):
 def prepare_minor(root, tag):
     if not re.fullmatch(rf"v{NUMBER}\.{NUMBER}\.0", tag):
         raise ValueError("the minor release tag must use vMAJOR.MINOR.0 (no leading zeros)")
-    if run("git", "branch", "--show-current", cwd=root) != f"release/{tag}":
-        raise ValueError(f"prepare this version on branch release/{tag}")
+    if run("git", "branch", "--show-current", cwd=root) != "main":
+        raise ValueError("prepare the release version on main after merging the tested branch")
     clean_version_files(root)
     current = source_version(root)
     version = tag[1:]
@@ -97,9 +97,9 @@ def main():
     operation = parser.add_mutually_exclusive_group(required=True)
     operation.add_argument("--release-tag", help="published release, e.g. v0.3.1")
     operation.add_argument("--prepare-minor", metavar="TAG",
-                           help="prepare the next minor version on release/TAG")
+                           help="prepare the next minor version on main")
     parser.add_argument("--yes", action="store_true",
-                        help="skip local prompt; automation must obtain confirmation by PR review")
+                        help="apply the post-release patch bump without prompting")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     try:

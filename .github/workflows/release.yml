@@ -6,8 +6,8 @@ name: Release
 #
 # version.txt holds MAJOR.MINOR.PATCH. Tags vMAJOR.MINOR.PATCH[.BUILD]
 # build that exact version. Manual builds make drafts, optionally with the run
-# number; release_tag can rebuild an existing tag. Dispatch on release/vX.Y.0
-# with candidate_sha to test, tag and publish a prepared minor release.
+# number; release_tag can rebuild an existing tag. Dispatch on the default
+# branch with candidate_sha to test, tag and publish a prepared release.
 #
 # Unsigned unless these repository secrets exist:
 #   MACOS_CERTIFICATES_P12           base64 .p12 with the Developer ID
@@ -20,8 +20,6 @@ name: Release
 #   APPLE_NOTARY_KEY_ID, APPLE_NOTARY_ISSUER_ID
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       build_number:
@@ -33,7 +31,7 @@ on:
         required: false
         type: string
       candidate_sha:
-        description: Full commit SHA to publish from release/vX.Y.0
+        description: Full current main commit SHA to test and publish
         required: false
         type: string
 
@@ -46,7 +44,7 @@ concurrency:
 
 jobs:
   tests:
-    if: github.event_name == 'push' || inputs.candidate_sha != ''
+    if: inputs.candidate_sha != ''
     uses: ./.github/workflows/build.yml
 
   macos-pkg:
@@ -54,7 +52,7 @@ jobs:
     needs: tests
     if: >-
       ${{ !cancelled() && (needs.tests.result == 'success' ||
-          (needs.tests.result == 'skipped' && github.event_name == 'workflow_dispatch' && !inputs.candidate_sha)) }}
+          (needs.tests.result == 'skipped' && !inputs.candidate_sha)) }}
     runs-on: macos-latest
     timeout-minutes: 150
     permissions:
@@ -76,23 +74,18 @@ jobs:
           BUILD_NUMBER_INPUT: ${{ inputs.build_number }}
           RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           args=()
           if [ -n "$CANDIDATE_SHA" ]; then
             if [[ "$CANDIDATE_SHA" != "$GITHUB_SHA" || "$GITHUB_REF_TYPE" != branch ||
-                  ! "$GITHUB_REF_NAME" =~ ^release/v[0-9]+\.[0-9]+\.0$ ||
+                  "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ||
                   -n "$RELEASE_TAG_INPUT" || "$BUILD_NUMBER_INPUT" == true ]]; then
-              echo "::error::Select the release/vX.Y.0 branch and enter its full SHA. Leave the draft options empty."
+              echo "::error::Select the default branch and enter its full SHA. Leave the draft options empty."
               exit 1
             fi
-            tag="${GITHUB_REF_NAME#release/}"
-            if ! grep -Eq '^- [^[:space:]]' "release-notes/$tag.md"; then
-              echo "::error::Add bulleted release notes in release-notes/$tag.md."
-              exit 1
-            fi
+            tag="v$(cat version.txt)"
             args+=(--release-tag "$tag")
-          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            args+=(--release-tag "$GITHUB_REF_NAME")
           elif [ -n "$RELEASE_TAG_INPUT" ]; then
             args+=(--release-tag "$RELEASE_TAG_INPUT")
             if [ "$BUILD_NUMBER_INPUT" = "true" ]; then
@@ -103,6 +96,10 @@ jobs:
             args+=(--build-number "$GITHUB_RUN_NUMBER")
           fi
           python3 scripts/ci_version.py "${args[@]}" --github
+          if [ -n "$CANDIDATE_SHA" ] && ! grep -Eq '^- [^[:space:]]' "release-notes/$tag.md"; then
+            echo "::error::Add bulleted release notes in release-notes/$tag.md."
+            exit 1
+          fi
 
       - name: Install MLang build dependencies
         run: |
@@ -215,7 +212,7 @@ jobs:
           if [ -n "$CANDIDATE_SHA" ]; then
             branch=$(git ls-remote origin "$GITHUB_REF")
             if [[ "$branch" != "$CANDIDATE_SHA"$'\t'"$GITHUB_REF" ]]; then
-              echo "::error::The release branch moved or was deleted. Dispatch again for its current commit."
+              echo "::error::The default branch moved or was deleted. Verify the new tip before dispatching again."
               exit 1
             fi
 
@@ -253,74 +250,9 @@ jobs:
             exit 0
           fi
 
-          flags=""
-          [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && flags="--draft"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" build/release/*.pkg --clobber
           else
             gh release create "$TAG" build/release/*.pkg --title "mlacker $VERSION" \
-              --notes-file "$notes" --target "$GITHUB_SHA" $flags
+              --notes-file "$notes" --target "$GITHUB_SHA" --draft
           fi
-
-  bump-version:
-    name: Propose next patch version
-    needs: macos-pkg
-    if: github.event_name == 'push'
-    runs-on: ubuntu-22.04
-    concurrency:
-      group: release-version-bump
-      cancel-in-progress: false
-    permissions:
-      contents: write
-      pull-requests: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
-      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-
-    steps:
-      - name: Check out development branch
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ env.DEFAULT_BRANCH }}
-          fetch-depth: 0
-
-      - name: Prepare version bump
-        run: python3 scripts/bump_release_version.py --release-tag "$RELEASE_TAG" --yes
-
-      - name: Open confirmation pull request
-        shell: bash
-        run: |
-          if git diff --quiet -- version.txt mlang.toml; then
-            exit 0
-          fi
-          branch="release/bump-after-$RELEASE_TAG"
-          existing=$(gh pr list --state all --head "$branch" --base "$DEFAULT_BRANCH" --json url --jq '.[0].url // empty')
-          if [[ -n "$existing" ]]; then
-            echo "Version bump already proposed: $existing"
-            echo "Review the existing PR; a closed PR can be reopened or the local script used."
-            exit 0
-          fi
-          # Recover if an earlier run pushed the branch but failed to create the PR.
-          remote_branch=$(git ls-remote --heads origin "refs/heads/$branch")
-          if [[ -n "$remote_branch" ]]; then
-            git fetch origin "refs/heads/$branch"
-            git diff --exit-code FETCH_HEAD -- version.txt mlang.toml
-          else
-            git switch -c "$branch"
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git add version.txt mlang.toml
-            git commit -m "Bump patch version after $RELEASE_TAG"
-            git push origin "$branch"
-          fi
-          cat > "$RUNNER_TEMP/version-bump-pr.md" <<EOF
-          Release $RELEASE_TAG has been published and its assets uploaded.
-
-          Increment version.txt and synchronize mlang.toml by one patch version for subsequent development builds.
-
-          Review the diff and merge this PR to confirm the bump.
-          EOF
-          gh pr create --base "$DEFAULT_BRANCH" --head "$branch" \
-            --title "Bump patch version after $RELEASE_TAG" \
-            --body-file "$RUNNER_TEMP/version-bump-pr.md"
