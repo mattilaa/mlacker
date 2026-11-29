@@ -2614,7 +2614,10 @@ pub fn run(options: &StartupOptions) -> i32 {
                 mixer.visible = !(focus.selected == 2 && mixer.visible && !sample.visible && !spectrum.visible && !keyboard.visible && !sampler.visible);
                 sample.visible = false; spectrum.visible = false; keyboard.visible = false; sampler.visible = false;
                 if fullscreen_pane == 1 { fullscreen_pane = -1; }
-                focus.selected = 2; mixer.bus_focus = false; instrument_editor.focused = false; dirty = true;
+                focus.selected = mixer.visible ? 2 : 1;
+                mixer.bus_focus = false;
+                instrument_editor.focused = !mixer.visible && instrument_editor.active;
+                dirty = true;
             }
             else if event.kind == InputKind::Menu && function_number(event.key) > 0 && event.modifiers == 1 {
                 menus.on_function_key(event.key);
@@ -3518,7 +3521,9 @@ pub fn run(options: &StartupOptions) -> i32 {
                 dirty = true;
             }
             else if command == Action::ViewSongMatrix {
-                matrix.visible = true; analyzer.active = false; instrument_editor.release();
+                matrix.visible = analyzer.active || instrument_editor.active || focus.selected != 1 || !matrix.visible;
+                analyzer.active = false;
+                instrument_editor.release();
                 // A session with no song yet opens on one empty row to edit.
                 if matrix.visible && library.song.len() == 0 { library.matrix_insert_row(0, false); }
                 focus.selected = 1; mixer.bus_focus = false; instrument_editor.focused = false;

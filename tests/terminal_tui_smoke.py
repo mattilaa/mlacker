@@ -187,7 +187,7 @@ def main():
         os.write(master, b"gg")
         read_frame(1, table_text=((24, 4), "001"))
         os.write(master, b"m")
-        mixer_frame = read_frame(1)
+        mixer_frame = read_frame(2)
         assert b" Mixer " in mixer_frame and b"VOL" in mixer_frame and b"100" in mixer_frame and b"P0" in mixer_frame
         assert b"STOP" in mixer_frame  # no synthetic animation while stopped
         os.write(master, F1 + b"ll")
@@ -195,14 +195,14 @@ def main():
         os.write(master, b"jjjjjl")
         assert b"Grainy (osc)" in read_frame(None)
         os.write(master, b"j\r")
-        grainy = read_frame(1).decode()
+        grainy = read_frame(2).decode()
         assert any("\u2800" <= glyph <= "\u28ff" for glyph in grainy)
         os.write(master, F1 + b"ll")
         read_frame(None)
         os.write(master, b"jjjjjl")
         read_frame(None)
         os.write(master, b"\r")
-        solid = read_frame(1).decode()
+        solid = read_frame(2).decode()
         # Note-duration rails use Braille independently of the meter style.
         assert not any("\u2800" <= glyph <= "\u28ff" for glyph in solid.split(" Mixer ", 1)[1])
         os.write(master, b"m")
@@ -443,7 +443,7 @@ def main():
         os.write(master, b"\t")
         read_frame(1)
         os.write(master, b"m")
-        assert b"A5" in read_frame(1)
+        assert b"A5" in read_frame(2)
         os.write(master, b"m")
         while b" Inspector " not in read_frame(1):
             pass
@@ -463,12 +463,11 @@ def main():
         os.write(master, b"jl")
         assert b"Pattern / 2 Verse" in read_frame(0)
         os.write(master, b"m")
-        assert b"A5" not in read_frame(0)
+        assert b"A5" not in read_frame(2)
         os.write(master, b"m")
-        while b" Inspector " not in read_frame(0):
+        while b" Inspector " not in (closed_frame := read_frame(1)):
             pass
-        os.write(master, b"\t")
-        read_frame(1, table_cell=((28, 4), (60, 91, 128)))
+        read_frame(1, table_cell=((28, 4), (60, 91, 128)), frame=closed_frame)
         os.write(master, b"\x1b[Z")
         read_frame(0)
         # Tab/Shift+Tab traverses the panes; Ctrl+Shift+H/J/K/L is ignored.

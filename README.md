@@ -361,7 +361,7 @@ shortcut of several presses in a row is written `<C-a><C-m>`.
 | `<C-s>` | Save the session or project |
 | `<C-f>` | Toggle the focused content pane fullscreen |
 | `<C-g>` | Show or hide the View sidebar |
-| `<S-m>` | Open and focus the song matrix |
+| `<S-m>` | Open and focus the song matrix, or close it when focused |
 | `<C-S-m>` | Show or hide the spectrum analyzer |
 | `<C-S-a>` | Large spectrum / oscilloscope in the pattern pane |
 | `<S-p>` | Show or hide the virtual keyboard |

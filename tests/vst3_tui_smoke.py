@@ -77,9 +77,7 @@ def main():
         assert b"Instrument: 1" in frame
         frame = send(b"m")
         assert b"Mixer" in frame and b"Master" in frame and b"L R" in frame
-        # Tab reaches the mixer pane; Space starts/stops there too.
-        frame = send(b"\t\t")
-        assert b"Mixer" in frame, frame[-6000:]
+        # The shortcut focuses Mixer, where Space also starts and stops.
         frame = send(b" ")
         assert b"PLAY" in frame, frame[-6000:]
         frame = send(b" ")

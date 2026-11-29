@@ -71,7 +71,7 @@ def main():
         send(b"\x15400\r")
         until(lambda s: "BPM 400" in s and "Set BPM" not in s)
         # Mixer owns shifted volume/arm keys; Pattern keeps its cell shortcuts.
-        send(b"\tJR")
+        send(b"JR")
         until(lambda s: " Mixer " in s and "99" in s)
         send(b"\x1b[107;2u\x1b[114;2u\x1b[Z")
         until(lambda s: " Mixer " in s and "99" not in s)
