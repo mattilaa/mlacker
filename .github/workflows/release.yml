@@ -78,10 +78,14 @@ jobs:
         run: |
           args=()
           if [ -n "$CANDIDATE_SHA" ]; then
-            if [[ "$CANDIDATE_SHA" != "$GITHUB_SHA" || "$GITHUB_REF_TYPE" != branch ||
-                  "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ||
+            if [[ "$GITHUB_REF_TYPE" != branch || "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ||
                   -n "$RELEASE_TAG_INPUT" || "$BUILD_NUMBER_INPUT" == true ]]; then
               echo "::error::Select the default branch and enter its full SHA. Leave the draft options empty."
+              exit 1
+            fi
+            current_main=$(git ls-remote origin "refs/heads/$DEFAULT_BRANCH" | cut -f1)
+            if [[ "$CANDIDATE_SHA" != "$current_main" ]]; then
+              echo "::error::candidate_sha must match the current main branch tip."
               exit 1
             fi
             tag="v$(cat version.txt)"
