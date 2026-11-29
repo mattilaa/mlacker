@@ -12,6 +12,21 @@ import time
 from session_tui_smoke import Terminal, F1
 
 
+def wait_for_credits(tui, timeout=20.0):
+    credits = (b"Copyright notice", b"Last Ninja 2", b"Matt Gray", b"1988 System 3", b"Chris Holm")
+    frame = bytearray()
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        frame.extend(tui.read(min(0.2, max(0, deadline - time.monotonic()))))
+        if all(credit in frame for credit in credits):
+            return bytes(frame)
+        assert tui.process.poll() is None, (
+            "mlacker exited before showing project credits", tui.process.returncode, frame[-6000:]
+        )
+    missing = [credit.decode() for credit in credits if credit not in frame]
+    raise AssertionError((f"Project credits did not appear within {timeout}s", missing, bytes(frame[-6000:])))
+
+
 def check_score(records, at):
     """Check playable note overlaps and continuing arp in the saved score."""
     at += 2  # Active ID and next ID.
@@ -129,9 +144,7 @@ def main():
         for repeat in range(2):
             tui = Terminal(str(project))
             try:
-                frame = tui.read(1.5)
-                for credit in (b"Copyright notice", b"Last Ninja 2", b"Matt Gray", b"1988 System 3", b"Chris Holm"):
-                    assert credit in frame, frame[-6000:]
+                wait_for_credits(tui)
                 frame = tui.send(b"\x1b", 0.5)
                 assert b"Central Park" in frame, frame[-6000:]
                 if repeat == 0:
