@@ -3,6 +3,7 @@
 Usage: python3 mlacker/tests/pattern_queue_tui_smoke.py mlacker/build/cmake/bin/mlacker
 """
 import re
+import sys
 from session_tui_smoke import Terminal, F1
 
 
@@ -11,22 +12,23 @@ def last_frame(frame):
     return frame.rsplit(b"[F1]File", 1)[-1]
 
 
-def main():
+def queue_patterns():
     tui = Terminal()
     try:
         tui.read(.8)
         tui.send(b"\x1b")
-        # Pattern 001 shortened so it ends quickly at 400 BPM, then a second one.
+        # At 400 BPM the default 64 rows give us time to queue the next
+        # pattern even when other tests are running.
         tui.send(b"\x02\x15400\r")
-        tui.send(F1 + b"llll" + b"jjj\r")
-        tui.send(b"\x1516\r")
-        assert b"002" in tui.send(F1 + b"llll\r")
+        frame = tui.send_until(F1 + b"llll\r", b"002")
+        assert b"002" in frame, frame[-4000:]
         # View > Patterns focuses the sidebar: back to 001 and play it.
         tui.send(F1 + b"ll\r")
         tui.send(b"k")
-        assert b"PLAY" in tui.send(b" ")
-        # Choosing 002 keeps playing and queues it (until 001 ends, 0.6 s).
-        frame = tui.send_until(b"j", b"Pattern 2 plays next", timeout=3)
+        frame = tui.send_until(b" ", b"PLAY")
+        assert b"PLAY" in frame, frame[-4000:]
+        # Choosing 002 keeps playing and queues it until 001 ends.
+        frame = tui.send_until(b"j", b"Pattern 2 plays next")
         assert b"Pattern 2 plays next" in frame, frame[-4000:]
         assert b"STOP" not in frame, frame[-4000:]
         frame = tui.send_until(b"", b"Playing pattern 2")
@@ -37,7 +39,7 @@ def main():
         frame = last_frame(tui.send(b"kj", .3))
         assert b"Playing pattern 2" in frame and b"STOP" not in frame, frame[-4000:]
         # A pattern made on the fly is queued, and working on it keeps playing.
-        frame = tui.send(F1 + b"llll\r", .2)
+        frame = tui.send_until(F1 + b"llll\r", b"Pattern 3 plays next")
         assert b"Pattern 3 plays next" in frame and b"STOP" not in frame, frame[-4000:]
         frame = tui.send(F1 + b"llll" + b"jj\r" + b"\x15Fill\r", .3)  # Rename pattern
         assert b"Fill" in frame and b"STOP" not in frame, frame[-4000:]
@@ -66,15 +68,6 @@ def main():
         assert b"Matrix stopped" in tui.send(b" ", .6)
     finally:
         tui.close()
-    matrix_clone_editing()
-    matrix_cell_change()
-    cursor_stays_put()
-    pattern_change_resumes_following()
-    live_follow_toggle()
-    matrix_pattern_cursor_follows()
-    print("PASS: a pattern change queues the next pattern; the matrix plays on, also while a clone is edited"
-          " and while a matrix cell gets another pattern;"
-          " moving the cursor during playback keeps it put until Esc")
 
 
 def matrix_clone_editing():
@@ -256,4 +249,17 @@ def matrix_pattern_cursor_follows():
 
 
 if __name__ == "__main__":
-    main()
+    scenarios = {
+        scenario.__name__: scenario for scenario in (
+            queue_patterns,
+            matrix_clone_editing,
+            matrix_cell_change,
+            cursor_stays_put,
+            pattern_change_resumes_following,
+            live_follow_toggle,
+            matrix_pattern_cursor_follows,
+        )
+    }
+    for name in sys.argv[2:] or scenarios:
+        scenarios[name]()
+        print(f"PASS: {name}")

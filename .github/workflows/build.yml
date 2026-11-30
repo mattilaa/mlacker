@@ -68,11 +68,11 @@ jobs:
 
       - name: Test mlacker and plugins
         id: tests
-        env:
-          # CTest schedules independent PTY/plugin tests concurrently. Build
-          # parallelism (-j below) does not control test parallelism.
-          CTEST_PARALLEL_LEVEL: "3"
-        run: ./build.sh --all --test -j 3
+        run: |
+          # CTest schedules independent TUI and plugin tests across runner cores.
+          cores="$(sysctl -n hw.logicalcpu)"
+          export CTEST_PARALLEL_LEVEL="$cores"
+          ./build.sh --all --test -j "$cores"
 
       # Only after failed tests: rerun each failure on its own and after each
       # earlier test, to tell regressions, flaky tests and test interference

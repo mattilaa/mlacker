@@ -142,8 +142,16 @@ add_test(NAME record_tui COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE
 set_tests_properties(record_tui PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 60)
 add_test(NAME patterns_tui COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/patterns_tui_smoke.py" "$<TARGET_FILE:mlacker>")
 set_tests_properties(patterns_tui PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 60)
-add_test(NAME pattern_queue_tui COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pattern_queue_tui_smoke.py" "$<TARGET_FILE:mlacker>")
-set_tests_properties(pattern_queue_tui PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 180)
+foreach(scenario IN ITEMS queue_patterns matrix_clone_editing matrix_cell_change
+        cursor_stays_put pattern_change_resumes_following live_follow_toggle matrix_pattern_cursor_follows)
+    set(test_name "pattern_queue_${scenario}_tui")
+    if(scenario STREQUAL "queue_patterns")
+        set(test_name pattern_queue_tui)
+    endif()
+    add_test(NAME "${test_name}" COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/pattern_queue_tui_smoke.py" "$<TARGET_FILE:mlacker>" "${scenario}")
+    set_tests_properties("${test_name}" PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 90)
+endforeach()
 add_test(NAME effects_tui COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/effects_tui_smoke.py" "$<TARGET_FILE:mlacker>" "$<TARGET_BUNDLE_DIR:MlackerTestInstrument>" "$<TARGET_BUNDLE_DIR:MlackerTestEffect>")
 set_tests_properties(effects_tui PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 120)
 add_test(NAME menu_shortcuts_tui COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/menu_shortcuts_tui_smoke.py" "$<TARGET_FILE:mlacker>")
