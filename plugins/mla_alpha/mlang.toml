@@ -1,0 +1,31 @@
+[package]
+name = "mla_alpha"
+version = "0.1.0"
+
+[tool.mlang]
+min_mlang_version = "0.2.0"
+build_dir = "build"
+
+[tool.mlang.options]
+vst3_sdk_root = "../../build/deps/vst3sdk"
+mlang_root = "../../subprojects/mlang"
+
+# The shared package calls this task for every plugin. CMake compiles Alpha's
+# DSP together with its VST3 component.
+[[task]]
+name = "compile-dsp"
+commands = ["cmake -E echo Mla Alpha DSP is built by CMake"]
+
+[[task]]
+name = "configure"
+workdir = "{{root}}"
+commands = [
+    "cmake -S {{root}} -B {{build_dir}}/cmake -DCMAKE_BUILD_TYPE=Release -DVST3_SDK_ROOT={{option.vst3_sdk_root}}"
+]
+
+[[task]]
+name = "build"
+phase = "build"
+workdir = "{{root}}"
+depends_on = ["configure"]
+commands = ["cmake --build {{build_dir}}/cmake --target MlaAlpha -j4"]
