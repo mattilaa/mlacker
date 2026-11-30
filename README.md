@@ -233,8 +233,11 @@ local counter, and `MLACKER_VERSION_BUILD` supplies its initial value.
 
 For an on-demand minor release with bulleted notes, follow the
 [release process](RELEASE_PROCESS.md). Test the selected changes on a release
-branch, promote the passing commit to main, and then bump the version. The
-Release workflow tests the versioned main commit before tagging and publishing.
+branch, promote the passing commit to main with both version files set to the
+release version, then publish it. After verifying the tag and release, bump
+the development patch version separately (for example, publish `v0.4.1`, then
+advance the source version to `0.4.2`). The Release workflow tests the
+versioned main commit before tagging and publishing.
 
 Dispatch Release with `candidate_sha` to publish. A manual run without that
 input creates a draft or uploads a rebuilt installer to an existing release.
