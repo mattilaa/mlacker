@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Write the editable mlacker project for the original Warehouse Signal demo."""
+"""Write the editable mlacker project for the original Warehouse Signal demo.
+Every part, drums included, is Mla Alpha."""
 from pathlib import Path
 
-from mlack import NOTES, Grid, alpha, legato, mla08, write
+from mlack import CLOSED, HAT, KICK, NOTES, OPEN, SNARE, Grid, alpha, legato, write
 
 BPM = 123
 ROWS = 32
 
 # Track name, instrument slot, simultaneous note columns.
 TRACKS = (
-    ("808 drums", 1, 3),
-    ("Alpha Pulse Bass", 2, 1),
-    ("Hardcore Hoover", 3, 1),
-    ("Velvet Strings", 4, 3),
+    ("Analog Kick", 1, 1),
+    ("Noise Snare", 2, 1),
+    ("Noise Hat", 3, 1),
+    ("Alpha Pulse Bass", 4, 1),
+    ("Hardcore Hoover", 5, 1),
+    ("Velvet Strings", 6, 3),
 )
 
 # One matrix row is a two-bar scene. Empty parts become empty cells.
@@ -26,7 +29,7 @@ SECTIONS = (
     ("Return", "reply"),
     ("Cut", "outro"),
 )
-LANES = ("808", "Bass", "Hoover", "Pad")
+LANES = ("Kick", "Snare", "Hats", "Bass", "Hoover", "Pad")
 
 
 def pattern_rows(section, second_build=False):
@@ -48,18 +51,18 @@ def pattern_rows(section, second_build=False):
             if section in ("drop", "reply") and bar == 1:
                 kicks = (0, 4, 7, 8, 12)
             for step in kicks:
-                note(start + step, 0, 36, 121 if step % 4 == 0 else 89, 1)
+                note(start + step, 0, KICK, 121 if step % 4 == 0 else 89, 2)
             for step in (4, 12):
-                note(start + step, 1, 39, 102, 1, .04)
+                note(start + step, 1, SNARE, 102, 1, .04)
             for step in (2, 6, 10, 14):
-                note(start + step, 2, 46, 83, 1)
+                note(start + step, 2, HAT, 83, OPEN)
             if section in ("drop", "reply", "outro"):
                 for step in (1, 3, 7, 9, 11, 15):
-                    note(start + step, 2, 42, 67 if step in (3, 11) else 55, 1, .10)
+                    note(start + step, 2, HAT + 2, 67 if step in (3, 11) else 55, CLOSED, .10)
             if section == "build" and bar == 1:
                 fill = (10, 11, 13, 14, 15) if second_build else (13, 14, 15)
                 for index, step in enumerate(fill):
-                    note(start + step, 1, 38, 75 + 8 * index, 1)
+                    note(start + step, 1, SNARE - 2, 75 + 8 * index, 1)
 
         if section in ("build", "drop", "reply", "outro"):
             bass = ((2, 0), (5, 0), (10, 0), (13, 1)) if bar == 0 else (
@@ -101,11 +104,13 @@ def pattern_rows(section, second_build=False):
 
 def main():
     instruments = (
-        ("Mla08", mla08()),
-        ("MlaAlpha", alpha(11, .54, .49, .5, .47, .44)),
+        ("MlaAlpha", alpha("Analog Kick", 1.)),
+        ("MlaAlpha", alpha("Noise Snare", .8)),
+        ("MlaAlpha", alpha("Noise Hat", .6)),
+        ("MlaAlpha", alpha("Pulse Bass", .54, .49, .5, .47, .44)),
         # The open-filter, gliding Hoover from the Hoover Glide demo.
-        ("MlaAlpha", alpha(0, .80, brightness=.75, glide=.3)),
-        ("MlaAlpha", alpha(2, .39, .46, .5, .46, .48)),
+        ("MlaAlpha", alpha("Hoover", .70, brightness=.75, glide=.3)),
+        ("MlaAlpha", alpha("Velvet Strings", .39, .46, .5, .46, .48)),
     )
     lanes = [(lane, name, slot, columns, ())
              for lane, (name, slot, columns) in zip(LANES, TRACKS)]

@@ -30,6 +30,9 @@ struct Patch
     // Gate VCA mode: the envelope still moves pitch and cutoff, but the
     // level follows the key with only a click-free ramp.
     bool gate = false;
+    // VCA overdrive. The Alpha Juno distorts when its VCA level is set
+    // high; above 1 the voice clips harder and gets somewhat louder.
+    float drive = 1.f;
 };
 
 inline constexpr Patch kPatches[] = {
@@ -376,7 +379,123 @@ inline constexpr Patch kPatches[] = {
      0,
      4.8f,
      0,
-     true},
+     true,
+     1.8f},
+    // The hoover waveform as a tight, playable lead for Dutch hardcore:
+    // no pitch sweep, an instant attack, gate VCA, and an open filter that
+    // the envelope still kicks on each note. Drive it into distortion.
+    {u"Gabber Lead",
+     1.f,
+     .60f,
+     .38f,
+     .02f,
+     .50f,
+     .45f,
+     5.6f,
+     1.f,
+     .25f,
+     2,
+     2400,
+     .08f,
+     60,
+     1.3f,
+     0,
+     {.004f, .09f, .12f, .03f},
+     {1, .80f, .75f},
+     1.f,
+     2.6f,
+     0,
+     0,
+     4.8f,
+     0,
+     true,
+     3.2f},
+    // Drums from the DCO, as players built them on the Alpha Juno. The
+    // kick is a filtered square whose pitch falls 30 semitones from the
+    // attack, overdriven at the VCA; note length sets the boom. Play it
+    // around C2.
+    {u"Analog Kick",
+     0,
+     1.f,
+     0,
+     0,
+     .50f,
+     0,
+     .1f,
+     0,
+     .50f,
+     1,
+     150,
+     .15f,
+     20,
+     4.f,
+     30,
+     {.001f, .045f, .10f, .03f},
+     {1, .05f, 0},
+     0,
+     .5f,
+     0,
+     0,
+     4.8f,
+     0,
+     true,
+     4.f},
+    // White noise through the high-pass filter. Note length sets the hat:
+    // a quarter row is closed, a row and a half is open. Play it high.
+    {u"Noise Hat",
+     0,
+     0,
+     0,
+     1.f,
+     .50f,
+     0,
+     .1f,
+     0,
+     .50f,
+     1,
+     12000,
+     .10f,
+     6500,
+     0,
+     0,
+     {.001f, .03f, .06f, .035f},
+     {1, .55f, .40f},
+     .30f,
+     .5f,
+     0,
+     0,
+     4.8f,
+     0,
+     true,
+     2.5f},
+    // Noise over a square body whose pitch drops on the hit. The level
+    // decays on its own, so note length does not matter.
+    {u"Noise Snare",
+     0,
+     .55f,
+     0,
+     .95f,
+     .50f,
+     0,
+     .1f,
+     0,
+     .50f,
+     1,
+     3600,
+     .12f,
+     160,
+     1.2f,
+     12,
+     {.001f, .025f, .16f, .05f},
+     {1, .35f, 0},
+     .20f,
+     .5f,
+     0,
+     0,
+     4.8f,
+     0,
+     false,
+     1.6f},
 };
 constexpr int kPatchCount = sizeof(kPatches) / sizeof(kPatches[0]);
 
@@ -593,7 +712,7 @@ struct Voice
         phase = wrap(phase + step);
         subPhase = wrap(subPhase + subStep);
 
-        const float hp = (2.f * kPi * p.highpass) / rate;
+        const float hp = std::min(1.f, (2.f * kPi * p.highpass) / rate);
         highpassMemory += hp * (oscillator - highpassMemory);
         if(filterCountdown-- == 0)
         {
@@ -615,7 +734,9 @@ struct Voice
         gateLevel += (open - gateLevel) * std::min(1.f, 400.f / rate);
         const float amp =
             (p.gate ? gateLevel : shape) * (.28f + .72f * velocity);
-        last = std::tanh(low * 1.9f) * amp + stealTail;
+        last = std::tanh(low * 1.9f * p.drive) / std::sqrt(std::sqrt(p.drive)) *
+                   amp +
+               stealTail;
         stealTail *= 1.f - 300.f / rate;
         return last;
     }

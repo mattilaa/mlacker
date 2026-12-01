@@ -9,33 +9,40 @@ from pathlib import Path
 
 PLUGINS = "~/.local/plugins/VST3"
 NOTES = ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")
-ALPHA_PRESETS = 14
+# Mla Alpha presets in plugin order.
+PRESETS = (
+    "Hoover", "Warm Analog", "Velvet Strings", "Midnight PWM", "Glass Horizon",
+    "Slow Bloom", "Air Choir", "Tidal Brass", "Deep Space", "Frosted Organ",
+    "Afterglow", "Pulse Bass", "Saw Lead", "Acid Line", "Gabber Lead",
+    "Analog Kick", "Noise Hat", "Noise Snare",
+)
+PADS = PRESETS[1:11]
+
+# Keys for the drum presets: the kick's pitch, the snare's body, and the
+# hat, which is brighter higher up. Note length sets the hat: short is
+# closed, long is open.
+KICK, SNARE, HAT = 36, 50, 84
+CLOSED, OPEN = .25, 1.5
 
 
-def alpha(program, output, brightness=.5, resonance=.5, attack=.5, release=.5,
+def alpha(preset, output, brightness=.5, resonance=.5, attack=.5, release=.5,
           glide=0.):
-    """Mla Alpha settings: a preset number and the trims around it. Glide
+    """Mla Alpha settings: a preset name and the trims around it. Glide
     above 0 plays mono legato."""
-    return {100: program / (ALPHA_PRESETS - 1), 101: output, 102: brightness,
+    program = PRESETS.index(preset)
+    return {100: program / (len(PRESETS) - 1), 101: output, 102: brightness,
             103: resonance, 104: .5, 105: .5, 106: attack, 107: release,
             108: .5, 109: .5, 110: 0., 111: 0., 112: glide}
-
-
-def mla08(overrides=None):
-    """Mla 08 settings at unity levels, with 808 accents."""
-    levels = (103, 106, 109, 111, 113, 115, 116, 117, 118, 121, 123)
-    params = dict.fromkeys(range(100, 131), .5)
-    params.update(dict.fromkeys(levels, 60 / 66))
-    params.update({100: .84, 102: 0.})
-    params.update(overrides or {})
-    return params
 
 
 class Grid:
     """One lane's note cells for a scene."""
 
-    def __init__(self, rows, columns):
+    def __init__(self, rows, columns, track=None):
         self.cells = [[""] * (4 * columns) for _ in range(rows)]
+        # (track name, instrument slot) to play this cell with an instrument
+        # other than its lane's.
+        self.track = track
 
     def note(self, row, column, pitch, velocity, length, delay=0.):
         self.cells[row][4 * column:4 * column + 4] = (
@@ -87,15 +94,18 @@ def write(folder, bpm, rows, instruments, lanes, scenes, inserts=()):
             if grid is None or grid.empty():
                 cells.append(0)
                 continue
-            key = (index, tuple(map(tuple, grid.cells)))
-            entry = patterns.setdefault(key, (len(patterns) + 1, f"{lane[0]} {scene}"))
+            track = grid.track or lane[1:3]
+            key = (index, track, tuple(map(tuple, grid.cells)))
+            prefix = lane[0] if grid.track is None else track[0]
+            name = scene if prefix == scene else f"{prefix} {scene}"
+            entry = patterns.setdefault(key, (len(patterns) + 1, name))
             cells.append(entry[0])
         matrix.append(cells)
 
     count = len(patterns)
     emit(1, count + 1, count)
-    for (index, notes), (pattern_id, name) in patterns.items():
-        _, track, slot, columns, _ = lanes[index]
+    for (index, (track, slot), notes), (pattern_id, name) in patterns.items():
+        columns = len(notes[0]) // 4
         emit(pattern_id, name, 2, 0, 1, 0, 0, 1, 1, 0, 1)
         emit(track, 0, 100, 0, 0, 1, slot, columns, 0, 1, 0, 0)
         emit(len(notes))
@@ -111,7 +121,7 @@ def write(folder, bpm, rows, instruments, lanes, scenes, inserts=()):
         emit(f"{PLUGINS}/{bundle}.vst3", len(params))
         for key, value in params.items():
             emit(key, float(value))
-    for index, _ in patterns:
+    for index, _, _ in patterns:
         chain = (tuple(lanes[index][4]) + (0, 0, 0, 0))[:4]
         emit(1, *chain)
     emit(0, -1, "SAMPLER_PADS", 0, "SONG_MATRIX", len(columns) - 1)

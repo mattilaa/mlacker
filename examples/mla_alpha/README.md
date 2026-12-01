@@ -1,61 +1,63 @@
-# Warehouse Signal
+# Mla Alpha examples
+
+These projects use nothing but [Mla Alpha](../../plugins/mla_alpha), drums
+included, to show how close it comes to a Roland Alpha Juno 2. Build and
+install it with `./build.sh --plugins --install`. The projects use the
+default `~/.local/plugins/VST3` install location.
+
+In mlacker, press **Shift+M** to show the song matrix, **gg** to go to the
+first row, and **Space** to play. Each matrix cell is an editable pattern.
+Run a project's generator, such as `python3 examples/mla_alpha/tour.py`, to
+regenerate it. The riffs are original.
+
+## Alpha Tour
+
+Every preset in a phrase that suits it, at 120 BPM, four bars per row. Rows 1
+to 10 play each pad alone over a slow A minor progression. The rest show
+Pulse Bass, Saw Lead, the Hoover as stabs and as a gliding line, Acid Line,
+Gabber Lead, and the Alpha drum kit on its own. The Feature lane changes
+preset from row to row.
+
+```sh
+build/cmake/bin/mlacker examples/mla_alpha_tour.mlaproj
+```
+
+## Hoover Solo
+
+Nothing but the Hoover, at 138 BPM. Rows 1 to 3 play it poly, so each note
+scoops up into pitch: single stabs, stabs doubled in octaves, and held
+chords. Rows 4 to 6 play a second instance in mono legato with the filter
+opened, so phrases glide down by octaves and up by fifths. The last rows
+answer one with the other.
+
+```sh
+build/cmake/bin/mlacker examples/mla_alpha_hoover_solo.mlaproj
+```
+
+## Warehouse Signal
 
 An original rave demo at 123 BPM, the tempo listed for Human Resource's
 [*Dominator (Original Mix)*](https://www.beatport.com/track/dominator-original-mix/10661765).
-Like that track, it puts a gliding Hoover lead over a four-on-the-floor 808
+Like that track, it puts a gliding Hoover lead over a four-on-the-floor
 beat, offbeat hats, and a low D pedal bass. The Hoover plays in mono legato
-with its filter open, as in the Hoover Glide demo below: phrases slide from
-note to note, and each one scoops in after a rest. The riff is original. A held Hoover note
-teases the intro, and another floats over Velvet Strings in the pad break.
-
-Build and install **Mla Alpha** and **Mla 08** with
-`./build.sh --plugins --install`. The project uses the default
-`~/.local/plugins/VST3` install location.
+with its filter open: phrases slide from note to note, and each one scoops in
+after a rest. Velvet Strings carries the pad break. Row 3 is the first drop,
+row 5 is the pad break, and row 7 brings the full groove back.
 
 ```sh
 build/cmake/bin/mlacker examples/mla_alpha_warehouse_signal.mlaproj
 ```
 
-Press **Shift+M** to show the song matrix, **gg** to go to the first row,
-and **Space** to play the arrangement. The four lanes run in parallel:
-**L1** drums, **L2** bass, **L3** Hoover, and **L4** pad. Each cell is an
-editable two-bar pattern. Row 3 is the first drop, row 5 is the pad break,
-and row 7 brings the full groove back.
-Run `python3 examples/mla_alpha/generate.py` to regenerate the project.
+## Wedlock style
 
-## Acid Downpour
-
-An original early gabber demo at 170 BPM in the style of Wedlock's
-*Acid Rain*. An overdriven Mla 08 kick pounds every beat under offbeat open
-hats. The Acid Line preset plays a 16th-note riff, with velocity setting each
-accent. In the drops, the open-filter Hoover plays a gliding mono legato
-line over the top, and repeated notes strike again with a fresh scoop. The
-riffs are original.
-
-The kick and the acid line each run through an Mla Distortion insert, so
-install it with the synths. Then open the project:
+An original 1994-style Dutch hardcore demo at 179 BPM in C# minor, in the
+manner of Wedlock's *Acid Rain*. Gabber Lead is the hoover's PWM saw, sub and
+chorus with the pitch sweep removed and the VCA driven hard, so it plays a
+tight, syncopated staccato riff anchored on C# with D#, E and G# tension. The
+overdriven Analog Kick pounds every beat, and an Acid Line bubbles on the same
+C# groove underneath. Each row is four bars: row 3 is the first drop, row 5
+is the break, and row 6 rolls the kick into the last drops.
 
 ```sh
-build/cmake/bin/mlacker examples/mla_alpha_acid_downpour.mlaproj
+build/cmake/bin/mlacker examples/mla_alpha_wedlock_style.mlaproj
 ```
-
-The five lanes are **L1** kick, **L2** hats and clap, **L3** Hoover, **L4**
-acid, and **L5** pad. Row 2 brings in the beat, row 3 is the first drop, and
-row 5 is the break. Row 6 rolls the kick into the last drop. Run
-`python3 examples/mla_alpha/gabber.py` to regenerate the project.
-
-## Hoover Glide
-
-An original 138 BPM rave demo of the Hoover in mono legato. Brightness opens
-the filter two octaves past the preset, and Glide carries each phrase
-smoothly down by octaves and up by fifths. Each note in the Hoover lane lasts
-until the next one starts, so the pitch slides instead of retriggering. Mla 08
-drums and Alpha Pulse Bass hold the groove.
-
-```sh
-build/cmake/bin/mlacker examples/mla_alpha_hoover_glide.mlaproj
-```
-
-The lanes are **L1** drums, **L2** bass, and **L3** Hoover. Row 5 is the
-Hoover alone. Run `python3 examples/mla_alpha/glide.py` to regenerate the
-project.

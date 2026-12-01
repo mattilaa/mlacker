@@ -26,7 +26,7 @@ selected sound.
 
 | Number | Preset | Sound |
 | --- | --- | --- |
-| 0 | **Oldskool Hardcore Hoover** | Octave-chopped saw, fast PWM pulse, square sub, pitch scoop, fast chorus |
+| 0 | **Oldskool Hardcore Hoover** | Octave-chopped saw, fast PWM pulse, sub two octaves down, pitch scoop, fast chorus |
 | 1 | Warm Analog | Rounded, slow saw pad |
 | 2 | Velvet Strings | Bright ensemble with a chorus shimmer |
 | 3 | Midnight PWM | Dark pulse pad with deep PWM |
@@ -40,6 +40,10 @@ selected sound.
 | 11 | Alpha Pulse Bass | Fast, sub-heavy bass |
 | 12 | Classic Saw Lead | Resonant saw lead with a small chorus |
 | 13 | Acid Line | Resonant saw with a snapping filter; velocity sets the accent |
+| 14 | Gabber Lead | Hoover waveform as a tight, overdriven staccato lead with no pitch sweep |
+| 15 | Analog Kick | Square with a 30-semitone pitch drop, overdriven; note length sets the boom |
+| 16 | Noise Hat | High-passed noise; a short note is closed, a long note open |
+| 17 | Noise Snare | Noise over a square body with a pitch drop |
 
 The Hoover is an original patch in the style of the old-school hardcore
 Alpha Juno hoover. Its saw is chopped by a pulse an octave up, as on the
@@ -47,10 +51,15 @@ original. The envelope scoops the pitch up into each note, and gate VCA mode
 ends notes cleanly. Play it low and doubled in octaves for the full rave sound. The pad bank is an
 original set of ten patches.
 
-The [examples](../../examples/mla_alpha) show the synth in two rave styles.
-Warehouse Signal pairs the Hoover with Alpha Pulse Bass, Velvet Strings, and
-Mla 08 drums. Acid Downpour is early gabber: Hoover stabs and Acid Line over
-a distorted Mla 08 kick.
+The drum presets build a kit from the DCO, as players did on the Alpha
+Juno: play the kick around C2, the snare around D3, and the hat around C6.
+Presets can also drive the VCA. The Alpha Juno distorts when its VCA level is
+set high, and Gabber Lead, Acid Line and the drums use that for grit.
+
+The [examples](../../examples/mla_alpha) use nothing but Mla Alpha, drums
+included. Alpha Tour plays every preset, Hoover Solo plays only the Hoover,
+Warehouse Signal is a gliding-hoover rave track, and the Wedlock-style demo
+is 179 BPM Dutch hardcore.
 
 ## Controls
 
