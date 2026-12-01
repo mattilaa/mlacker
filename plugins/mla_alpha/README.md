@@ -8,7 +8,10 @@ freely, so notes start at any phase. A high-pass filter feeds a resonant
 24 dB/octave low-pass filter, modeled as four saturating OTA stages with
 global feedback, like the IR3R05. Loud notes and resonance compress, and
 resonance thins the bass as it rises, as on the original. PWM sweeps one way,
-as on the Alpha Juno: the LFO narrows the pulse from its set width and back. A four-time,
+as on the Alpha Juno: the LFO narrows the pulse from its set width and back. For
+analog character, the DCO ramp bows slightly as a charging capacitor does,
+each voice slot has its own small cutoff offset, each note drifts by a few
+cents, and the chorus's BBD path clips softly and adds a little hiss. A four-time,
 three-level envelope with exponential segments shapes pitch, cutoff and
 volume. Each patch sets its own LFO rate and delay. A separate PWM LFO and a
 Juno-style stereo BBD chorus add movement. The filters and chorus are DSP
@@ -62,7 +65,8 @@ CC 93 for chorus mix.
 **Glide** is portamento. At 0 the synth is polyphonic. Above 0 it plays one
 voice in legato: a key pressed while another is held glides there without
 restarting the envelope, and releasing it glides back to the newest key still
-held. In a tracker, a note that starts as the previous one ends also glides.
+held. In a tracker, a note that starts as the previous one ends also glides. A
+repeated key strikes the note again.
 The knob sets the glide time, from 5 ms to 0.6 s.
 
 ## Build and use

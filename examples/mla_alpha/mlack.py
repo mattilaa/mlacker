@@ -47,6 +47,18 @@ class Grid:
         return not any(any(row) for row in self.cells)
 
 
+def legato(line, reach=4):
+    """For a mono legato line of [row, pitch, velocity, length] notes, hold
+    each note that ends within reach rows of the next until it starts, so
+    Glide slides there. Longer rests, and repeats of one pitch, let the next
+    note scoop in fresh."""
+    for current, following in zip(line, line[1:]):
+        gap = following[0] - current[0]
+        if gap <= current[3] + reach and following[1] != current[1]:
+            current[3] = gap
+    return line
+
+
 def write(folder, bpm, rows, instruments, lanes, scenes, inserts=()):
     """instruments: (bundle, params). lanes: (pattern prefix, track name,
     instrument slot, note columns, insert numbers). scenes: (name, grids).

@@ -305,7 +305,8 @@ private:
     // Mono legato mode: held keys, newest last, and when the voice let go.
     std::array<int, kMaxHeld> held_{};
     int heldCount_ = 0;
-    int64_t clock_ = 0, releasedAt_ = -1;
+    int64_t clock_ = 0, releasedAt_ = -1, retriggeredAt_ = -1;
+    int retriggered_ = -1;
     float rate_ = 44100.f;
     float lfoPhase_ = 0.f;
 
@@ -340,6 +341,8 @@ private:
         heldCount_ = 0;
         clock_ = 0;
         releasedAt_ = -1;
+        retriggeredAt_ = -1;
+        retriggered_ = -1;
         for(size_t i = 0; i < controls_.size(); ++i)
             controls_[i] = static_cast<float>(
                 isSaved(kPreset + i) ? saved_[i].load(std::memory_order_relaxed)
@@ -460,6 +463,14 @@ private:
             releasedAt_ >= 0 && clock_ - releasedAt_ <= .005f * rate_;
         if(!voice.active() || !(voice.held || recent))
             return false;
+        // A repeated key strikes again. Its old note-off on the same sample
+        // must not cut the new note.
+        if(voice.pitch == note.pitch)
+        {
+            retriggered_ = voice.held ? note.pitch : -1;
+            retriggeredAt_ = clock_;
+            return false;
+        }
         if(voice.env.stage == Envelope::Release)
             voice.env.enter(Envelope::SustainApproach);
         voice.pitch = note.pitch;
@@ -497,13 +508,16 @@ private:
         target->patch = &patch();
         target->held = true;
         target->age = ++age_;
-        target->start(static_cast<uint32_t>(age_) * 2654435761u);
+        target->start(static_cast<uint32_t>(age_) * 2654435761u,
+                      static_cast<int>(target - voices_.begin()));
     }
 
     void noteOff(const Item& note)
     {
         if(mono())
         {
+            if(note.pitch == retriggered_ && clock_ == retriggeredAt_)
+                return;
             release(note.pitch);
             auto& voice = voices_[0];
             if(!voice.held || voice.pitch != note.pitch)

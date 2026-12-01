@@ -28,8 +28,9 @@ Run `python3 examples/mla_alpha/generate.py` to regenerate the project.
 An original early gabber demo at 170 BPM in the style of Wedlock's
 *Acid Rain*. An overdriven Mla 08 kick pounds every beat under offbeat open
 hats. The Acid Line preset plays a 16th-note riff, with velocity setting each
-accent. Hoover stabs come in for the drops, played in octaves. The riffs are
-original.
+accent. In the drops, the open-filter Hoover plays a gliding mono legato
+line over the top, and repeated notes strike again with a fresh scoop. The
+riffs are original.
 
 The kick and the acid line each run through an Mla Distortion insert, so
 install it with the synths. Then open the project:

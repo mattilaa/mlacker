@@ -504,6 +504,9 @@ struct Voice
     float note = 60, glide = 1;
     float velocity = 0, phase = 0, subPhase = 0, highpassMemory = 0;
     float g = 0, pwmPhase = 0, lfoTime = 0, gateLevel = 0;
+    // Analog tolerances: each voice slot has its own cutoff offset, and
+    // each note wanders slowly in pitch by a few cents.
+    float cutoffTrim = 0, driftPhase = 0, driftHz = .2f;
     // Retain the last sample as a short tail on voice stealing.
     float last = 0, stealTail = 0;
     int filterCountdown = 0;
@@ -518,9 +521,13 @@ struct Voice
     }
 
     // The DCO and PWM LFO run freely, so a note starts at any phase.
-    void start(uint32_t seed)
+    void start(uint32_t seed, int slot = 0)
     {
         noiseSeed = seed | 1u;
+        const uint32_t part = (static_cast<uint32_t>(slot) + 1u) * 2246822519u;
+        cutoffTrim = .12f * (static_cast<float>(part >> 8) / 16777216.f - .5f);
+        driftPhase = static_cast<float>((seed * 747796405u) >> 8) / 16777216.f;
+        driftHz = .13f + .24f * static_cast<float>(part >> 24) / 256.f;
         phase = static_cast<float>(seed >> 8) / 16777216.f;
         subPhase = phase * (patch->subOctave == 2 ? .25f : .5f);
         pwmPhase = wrap(phase * 7.f);
@@ -542,6 +549,7 @@ struct Voice
         }
         pwmPhase = wrap(pwmPhase + p.pwmHz / rate);
         note += (pitch - note) * glide;
+        driftPhase = wrap(driftPhase + driftHz / rate);
         lfoTime += 1.f / rate;
         const float fade =
             p.lfoDelay > 0.f
@@ -550,22 +558,29 @@ struct Voice
         const float semitones =
             bend + (p.vibrato * fade + modulation) * lfo +
             (p.pitchEnv + pitchEnvTrim) * (shape - p.levels[2]);
-        const float step = std::clamp(
-            440.f * std::exp2((note - 69.f + semitones) / 12.f) / rate,
-            0.000001f, .45f);
+        const float step =
+            std::clamp(440.f *
+                           std::exp2((note - 69.f + semitones +
+                                      .025f * triangle(driftPhase)) /
+                                     12.f) /
+                           rate,
+                       0.000001f, .45f);
         const float subStep = step * (p.subOctave == 2 ? .25f : .5f);
         const float width = std::clamp(
             p.width - (p.pwm + pwmTrim) * (.5f + .5f * triangle(pwmPhase)),
             .02f, .98f);
         const float atStart = blep(phase, step);
-        const float saw = 2.f * phase - 1.f - atStart;
+        // The DCO ramp charges a capacitor, so it bows slightly. The bend
+        // adds a little second harmonic and keeps the ramp free of DC.
+        float ramp = 2.f * phase - 1.f;
+        ramp += .06f * (1.f / 3.f - ramp * ramp);
+        const float saw = ramp - atStart;
         // The Alpha Juno ramp is ANDed with the PWM pulse an octave up: the
         // saw drops to zero whenever that pulse is low. Smooth each edge by
         // the size of its jump; the gate opens at the half cycle on zero.
         const float half = .5f * width;
         const float chopped =
-            (wrap(2.f * phase) < width ? 2.f * phase - 1.f : 0.f) -
-            .5f * atStart +
+            (wrap(2.f * phase) < width ? ramp : 0.f) - .5f * atStart +
             .5f * (1.f - width) * blep(wrap(phase - half), step) -
             half * blep(wrap(phase - .5f - half), step);
         noiseSeed = noiseSeed * 1664525u + 1013904223u;
@@ -585,8 +600,8 @@ struct Voice
             const float octave =
                 brightness + p.filterEnv * shape + p.filterLfo * fade * lfo +
                 .45f * (note - 60.f) / 12.f + .6f * (velocity - .5f);
-            const float cutoff =
-                std::clamp(p.cutoff * std::exp2(octave), 25.f, .42f * rate);
+            const float cutoff = std::clamp(
+                p.cutoff * std::exp2(octave + cutoffTrim), 25.f, .42f * rate);
             g = std::tan(kPi * cutoff / rate);
             filterCountdown = 7;
         }
@@ -621,7 +636,11 @@ public:
 
     std::array<float, 2> tick(float mono, float rate, float speed, float mix)
     {
-        delay_[cursor_] = mono;
+        // The BBD clips softly and adds a little hiss to the wet path.
+        delay_[cursor_] = softClip(.8f * mono) * 1.25f;
+        seed_ = seed_ * 1664525u + 1013904223u;
+        const float hiss =
+            .0004f * (static_cast<float>(seed_ >> 8) / 8388608.f - 1.f);
         phase_ = wrap(phase_ + speed / rate);
         const float sweep = triangle(phase_);
         const float wet[2] = {tap((.0035f + .0019f * sweep) * rate),
@@ -634,7 +653,8 @@ public:
             auto& [first, second] = tone_[side];
             first += smooth * (wet[side] - first);
             second += smooth * (first - second);
-            out[side] = mono * (1.f - .32f * mix) + second * (.68f * mix);
+            out[side] =
+                mono * (1.f - .32f * mix) + (second + hiss) * (.68f * mix);
         }
         return out;
     }
@@ -653,6 +673,7 @@ private:
     std::array<float, 4096> delay_{};
     std::array<std::array<float, 2>, 2> tone_{};
     unsigned cursor_ = 0;
+    uint32_t seed_ = 22695477u;
     float phase_ = 0;
 };
 

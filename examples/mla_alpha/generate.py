@@ -2,7 +2,7 @@
 """Write the editable mlacker project for the original Warehouse Signal demo."""
 from pathlib import Path
 
-from mlack import NOTES, Grid, alpha, mla08, write
+from mlack import NOTES, Grid, alpha, legato, mla08, write
 
 BPM = 123
 ROWS = 32
@@ -94,14 +94,7 @@ def pattern_rows(section, second_build=False):
             for index, pitch in enumerate(chord):
                 note(start, 5 + index, pitch, 77 if section == "break" else 62, 15.5)
 
-    # Mono legato: a note that ends within four rows of the next one holds
-    # until it starts, so Glide slides the pitch there. Longer rests let the
-    # next note scoop in fresh.
-    for current, following in zip(line, line[1:]):
-        gap = following[0] - current[0]
-        if gap <= current[3] + 4:
-            current[3] = gap
-    for row, pitch, velocity, length in line:
+    for row, pitch, velocity, length in legato(line):
         note(row, 4, pitch, velocity, length)
     return rows
 

@@ -2,7 +2,7 @@
 """Write the editable mlacker project for the original Acid Downpour demo."""
 from pathlib import Path
 
-from mlack import Grid, alpha, mla08, write
+from mlack import Grid, alpha, legato, mla08, write
 
 BPM = 170
 ROWS = 32
@@ -12,7 +12,7 @@ ROOT = 45  # A2
 LANES = (
     ("Kick", "Gabber kick", 1, 1, (1,)),
     ("Hats", "808 hats", 2, 2, ()),
-    ("Hoover", "Hardcore Hoover", 3, 2, ()),
+    ("Hoover", "Hardcore Hoover", 3, 1, ()),
     ("Acid", "Acid Line", 4, 1, (2,)),
     ("Pad", "Velvet Strings", 5, 3, ()),
 )
@@ -36,7 +36,8 @@ ACID = (
 )
 ACCENTS = ({0, 2, 9, 14}, {0, 2, 9, 12, 13})
 
-# Hoover stabs: step, semitones, length in rows. Played in octaves.
+# Hoover line: step, semitones, length in rows. It plays mono legato, so
+# close notes glide into each other.
 STABS = {
     "drop": (((0, 0, 3), (6, 0, 1.5), (8, 3, 3), (14, -2, 1.5)),
              ((0, 0, 3), (6, 0, 1.5), (8, 5, 2), (11, 3, 2), (14, -2, 1.5))),
@@ -50,6 +51,7 @@ CHORDS = ((57, 60, 64), (53, 57, 60))  # A minor, F major
 
 def scene(section):
     kick, hats, hoover, acid, pad = (Grid(ROWS, lane[3]) for lane in LANES)
+    line = []
     for bar in range(2):
         start = bar * 16
 
@@ -82,12 +84,13 @@ def scene(section):
 
         for step, interval, length in STABS.get(section, ((), ()))[bar]:
             velocity = 100 if section == "break" else 124 if step == 0 else 112
-            hoover.note(start + step, 0, ROOT + 12 + interval, velocity, length)
-            hoover.note(start + step, 1, ROOT + interval, velocity - 10, length)
+            line.append([start + step, ROOT + 12 + interval, velocity, length])
 
         if section in ("intro", "break"):
             for index, pitch in enumerate(CHORDS[bar]):
                 pad.note(start, index, pitch, 80, 15.5)
+    for row, pitch, velocity, length in legato(line):
+        hoover.note(row, 0, pitch, velocity, length)
     return [kick, hats, hoover, acid, pad]
 
 
@@ -96,7 +99,8 @@ def main():
         # Long, toned bass drum for the distortion to chew on.
         ("Mla08", mla08({104: .72, 105: .82})),
         ("Mla08", mla08({122: .32})),
-        ("MlaAlpha", alpha(0, .62)),
+        # The open-filter, gliding Hoover.
+        ("MlaAlpha", alpha(0, .74, brightness=.72, glide=.25)),
         ("MlaAlpha", alpha(13, .55)),
         ("MlaAlpha", alpha(2, .42)),
     )
