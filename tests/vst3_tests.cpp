@@ -453,6 +453,8 @@ int main(int argc, char **argv) {
     CHECK(__mlang_std_audio_controller_process(c, b, 256) == 0);
     CHECK(__mlang_std_audio_controller_parameter_info(c, 1, 0, 2) == 0.5);
     CHECK(__mlang_std_audio_controller_parameter_info(c, 1, 3, 2) == 2.0 / 3.0);
+    // The plugin mirrored Mode into an extra control; the host caches it.
+    CHECK(__mlang_std_audio_controller_parameter_info(c, 1, 5, 2) == 2.0 / 3.0);
     CHECK(std::abs(__mlang_std_audio_pcm_block_sample(b, 200, 0) - .25f * 64.f / 127.f) < 1.e-7f);
     CHECK(__mlang_std_audio_controller_stop(c) == 0);
     CHECK(__mlang_std_audio_controller_unload_instrument(c, 1) == 0);

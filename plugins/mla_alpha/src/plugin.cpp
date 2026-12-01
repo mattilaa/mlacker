@@ -1,6 +1,7 @@
 #include "alpha_voice.h"
 
 #include "base/source/fstreamer.h"
+#include "pluginterfaces/base/ustring.h"
 #include "pluginterfaces/vst/ivstevents.h"
 #include "pluginterfaces/vst/ivstmidicontrollers.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
@@ -8,6 +9,7 @@
 #include "public.sdk/source/vst/vstsinglecomponenteffect.h"
 
 #include <atomic>
+#include <cstdio>
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -17,7 +19,7 @@ namespace mla_alpha
 
 const FUID kProcessorUID(0x4D6C6141, 0x6C706861, 0x4A554E32, 0x20261130);
 constexpr uint32 kStateMagic = 0x41414C4D; // MLAA
-constexpr uint32 kStateVersion = 2;
+constexpr uint32 kStateVersion = 3;
 
 enum ParameterId : ParamID
 {
@@ -34,22 +36,85 @@ enum ParameterId : ParamID
     kWheel,
     kSustain,
     kGlide,
-    kEnd
+    // The edit buffer: one parameter per kEdits entry. Choosing a preset
+    // loads its settings into them.
+    kFirstEdit,
+    kEnd = kFirstEdit + kEditCount
 };
+constexpr int kCount = kEnd - kPreset;
+constexpr int kBaseSaved = 10;
 
 // Bend, wheel and sustain are transient MIDI performance controls. The
-// state stores every other control in ID order. Version 1 had no Glide.
-constexpr std::array<ParamID, 10> kSaved{
-    kPreset,        kOutput, kBrightness, kResonance, kPwm,
-    kPitchEnvelope, kAttack, kRelease,    kChorus,    kGlide};
-constexpr std::array<double, kEnd - kPreset> kDefaults{
+// state stores every other control in ID order. Version 1 had no Glide and
+// version 2 no edit buffer.
+constexpr std::array<ParamID, kBaseSaved + kEditCount> makeSaved()
+{
+    std::array<ParamID, kBaseSaved + kEditCount> ids{
+        kPreset,        kOutput, kBrightness, kResonance, kPwm,
+        kPitchEnvelope, kAttack, kRelease,    kChorus,    kGlide};
+    for(int i = 0; i < kEditCount; ++i)
+        ids[kBaseSaved + i] = kFirstEdit + i;
+    return ids;
+}
+constexpr auto kSaved = makeSaved();
+constexpr std::array<double, kFirstEdit - kPreset> kBaseDefaults{
     0., .75, .5, .5, .5, .5, .5, .5, .5, .5, 0., 0., 0.};
 constexpr int kMaxHeld = 16;
 
 constexpr bool isSaved(ParamID id)
 {
-    return id < kBend || id == kGlide;
+    return id < kBend || id >= kGlide;
 }
+
+// The edit buffer starts as the first preset.
+inline double defaultValue(ParamID id)
+{
+    if(id < kFirstEdit)
+        return kBaseDefaults[id - kPreset];
+    const int index = static_cast<int>(id - kFirstEdit);
+    auto patch = kPatches[0];
+    return editNormalized(index, editField(patch, index));
+}
+
+// Shows an edit parameter in its own units in hosts that ask.
+class EditParameter final : public Parameter
+{
+public:
+    EditParameter(int index, int32 flags) : index_(index)
+    {
+        UString(info.title, str16BufferSize(String128))
+            .assign(reinterpret_cast<const char16*>(kEdits[index].title));
+        UString(info.units, str16BufferSize(String128))
+            .assign(reinterpret_cast<const char16*>(kEdits[index].unit));
+        info.id = kFirstEdit + index;
+        info.flags = flags;
+        info.stepCount = kEdits[index].steps;
+        info.defaultNormalizedValue = defaultValue(info.id);
+        valueNormalized = info.defaultNormalizedValue;
+    }
+
+    void toString(ParamValue normalized, String128 string) const override
+    {
+        const float plain = editPlain(index_, normalized);
+        char text[32];
+        std::snprintf(text, sizeof text, plain >= 100.f ? "%.0f" : "%.3g",
+                      plain);
+        UString(string, str16BufferSize(String128)).fromAscii(text);
+    }
+
+    ParamValue toPlain(ParamValue normalized) const override
+    {
+        return editPlain(index_, normalized);
+    }
+
+    ParamValue toNormalized(ParamValue plain) const override
+    {
+        return editNormalized(index_, static_cast<float>(plain));
+    }
+
+private:
+    int index_;
+};
 
 class Alpha final : public SingleComponentEffect, public IMidiMapping
 {
@@ -61,8 +126,9 @@ public:
 
     Alpha()
     {
-        for(size_t i = 0; i < kDefaults.size(); ++i)
-            saved_[i].store(kDefaults[i], std::memory_order_relaxed);
+        for(int i = 0; i < kCount; ++i)
+            saved_[i].store(defaultValue(kPreset + i),
+                            std::memory_order_relaxed);
     }
 
     static FUnknown* createInstance(void*)
@@ -99,6 +165,9 @@ public:
         addControl(STR16("Mod Wheel"), kWheel);
         addControl(STR16("Sustain Pedal"), kSustain, 1);
         addControl(STR16("Glide"), kGlide);
+        for(int i = 0; i < kEditCount; ++i)
+            parameters.addParameter(
+                new EditParameter(i, ParameterInfo::kCanAutomate));
         return kResultOk;
     }
 
@@ -193,9 +262,12 @@ public:
             return kResultFalse;
 
         if(restorePending_.exchange(false, std::memory_order_acquire))
+        {
             for(const auto id : kSaved)
                 controls_[id - kPreset] = static_cast<float>(
                     saved_[id - kPreset].load(std::memory_order_relaxed));
+            rebuild();
+        }
 
         const int count = collect(data);
         float *left = nullptr, *right = nullptr;
@@ -225,6 +297,7 @@ public:
         }
         if(left && right)
             render(left, right, cursor, data.numSamples);
+        report(data);
         return kResultOk;
     }
 
@@ -243,15 +316,24 @@ public:
            !stream.readInt32u(version) || version < 1 ||
            version > kStateVersion)
             return kResultFalse;
-        const size_t count = version == 1 ? kSaved.size() - 1 : kSaved.size();
+        const size_t count = version == 1   ? kBaseSaved - 1
+                             : version == 2 ? kBaseSaved
+                                            : kSaved.size();
         std::array<double, kSaved.size()> values;
         for(size_t i = 0; i < kSaved.size(); ++i)
-            values[i] = kDefaults[kSaved[i] - kPreset];
+            values[i] = defaultValue(kSaved[i]);
         for(size_t i = 0; i < count; ++i)
         {
             if(!stream.readDouble(values[i]) || !std::isfinite(values[i]))
                 return kResultFalse;
             values[i] = std::clamp(values[i], 0., 1.);
+        }
+        // Older states had no edit buffer: take it from their preset.
+        if(version < 3)
+        {
+            auto patch = kPatches[presetIndex(values[0])];
+            for(int i = 0; i < kEditCount; ++i)
+                values[kBaseSaved + i] = editNormalized(i, editField(patch, i));
         }
         for(size_t i = 0; i < kSaved.size(); ++i)
         {
@@ -296,8 +378,13 @@ private:
     };
 
     std::array<Item, 4096> items_{};
-    std::array<std::atomic<double>, kDefaults.size()> saved_{};
-    std::array<float, kDefaults.size()> controls_{};
+    std::array<std::atomic<double>, kCount> saved_{};
+    std::array<float, kCount> controls_{};
+    // The patch every voice plays, built from the edit parameters, and the
+    // edit parameters to report back to the host after this block.
+    Patch edit_ = kPatches[0];
+    int preset_ = 0;
+    std::array<bool, kEditCount> dirty_{};
     std::atomic<bool> restorePending_{false};
     std::array<Voice, kVoices> voices_{};
     Chorus chorus_;
@@ -312,7 +399,7 @@ private:
 
     void addControl(const TChar* name, ParamID id, int32 steps = 0)
     {
-        parameters.addParameter(name, nullptr, steps, kDefaults[id - kPreset],
+        parameters.addParameter(name, nullptr, steps, defaultValue(id),
                                 ParameterInfo::kCanAutomate, id);
     }
 
@@ -325,11 +412,52 @@ private:
         return control(id) - .5f;
     }
 
-    const Patch& patch() const
+    static int presetIndex(double normalized)
     {
-        const int index =
-            static_cast<int>(std::lround(control(kPreset) * (kPatchCount - 1)));
-        return kPatches[index];
+        return std::clamp(
+            static_cast<int>(std::lround(normalized * (kPatchCount - 1))), 0,
+            kPatchCount - 1);
+    }
+
+    // Rebuild the edit buffer from the parameters, after a reset or restore.
+    void rebuild()
+    {
+        preset_ = presetIndex(control(kPreset));
+        edit_ = kPatches[preset_];
+        for(int i = 0; i < kEditCount; ++i)
+            editField(edit_, i) = editPlain(i, control(kFirstEdit + i));
+    }
+
+    // Load a preset into the edit buffer and report its settings.
+    void load(int index)
+    {
+        preset_ = index;
+        edit_ = kPatches[index];
+        for(int i = 0; i < kEditCount; ++i)
+        {
+            const double value = editNormalized(i, editField(edit_, i));
+            controls_[kFirstEdit + i - kPreset] = static_cast<float>(value);
+            saved_[kFirstEdit + i - kPreset].store(value,
+                                                   std::memory_order_relaxed);
+            dirty_[i] = true;
+        }
+    }
+
+    void report(ProcessData& data)
+    {
+        auto* changes = data.outputParameterChanges;
+        const int32 offset = std::max(0, data.numSamples - 1);
+        for(int i = 0; i < kEditCount; ++i)
+        {
+            if(!dirty_[i])
+                continue;
+            dirty_[i] = false;
+            int32 index = 0;
+            if(auto* queue =
+                   changes ? changes->addParameterData(kFirstEdit + i, index)
+                           : nullptr)
+                queue->addPoint(offset, control(kFirstEdit + i), index);
+        }
     }
 
     void reset()
@@ -346,7 +474,9 @@ private:
         for(size_t i = 0; i < controls_.size(); ++i)
             controls_[i] = static_cast<float>(
                 isSaved(kPreset + i) ? saved_[i].load(std::memory_order_relaxed)
-                                     : kDefaults[i]);
+                                     : defaultValue(kPreset + i));
+        dirty_.fill(false);
+        rebuild();
     }
 
     void change(ParamID id, double input)
@@ -355,6 +485,14 @@ private:
         controls_[id - kPreset] = static_cast<float>(value);
         if(isSaved(id))
             saved_[id - kPreset].store(value, std::memory_order_relaxed);
+        if(id == kPreset && presetIndex(value) != preset_)
+            load(presetIndex(value));
+        if(id >= kFirstEdit)
+        {
+            const int index = static_cast<int>(id - kFirstEdit);
+            editField(edit_, index) = editPlain(index, value);
+            dirty_[index] = true;
+        }
         if(id == kSustain && value < .5)
             for(auto& voice : voices_)
                 if(voice.active() && !voice.held &&
@@ -505,7 +643,7 @@ private:
         target->id = note.id;
         target->velocity = static_cast<float>(note.value);
         target->note = static_cast<float>(note.pitch);
-        target->patch = &patch();
+        target->patch = &edit_;
         target->held = true;
         target->age = ++age_;
         target->start(static_cast<uint32_t>(age_) * 2654435761u,
@@ -563,7 +701,7 @@ private:
         const float pitchEnvelope = trim(kPitchEnvelope) * 24.f;
         const float attack = std::exp2(trim(kAttack) * 6.f);
         const float release = std::exp2(trim(kRelease) * 6.f);
-        const auto& selected = patch();
+        const auto& selected = edit_;
         const float mix =
             std::clamp(selected.chorus + trim(kChorus) * 2.f, 0.f, 1.f);
         const float output = control(kOutput) * .29f;

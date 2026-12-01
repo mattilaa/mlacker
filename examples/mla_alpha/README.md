@@ -8,7 +8,9 @@ default `~/.local/plugins/VST3` install location.
 In mlacker, press **Shift+M** to show the song matrix, **gg** to go to the
 first row, and **Space** to play. Each matrix cell is an editable pattern.
 Run a project's generator, such as `python3 examples/mla_alpha/tour.py`, to
-regenerate it. The riffs are original.
+regenerate it. The generators read the presets from the plugin source, and
+`alpha()` in `mlack.py` takes edit parameter changes by name, such as
+`alpha("Hoover", .7, edits={"Cutoff": 3000})`. The riffs are original.
 
 ## Alpha Tour
 

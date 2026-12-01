@@ -77,6 +77,24 @@ public:
                         if(queue->getPoint(p, offset, value) == kResultOk && offset == f) controls[1] = value;
                     }
                 }
+                // Observable plugin-side change: Mode is mirrored into the
+                // first extra control, as a preset loading its settings is.
+                if(queue->getParameterId() == 103 &&
+                   data.outputParameterChanges)
+                {
+                    for(int32 p = 0; p < queue->getPointCount(); ++p)
+                    {
+                        int32 offset = 0, index = 0;
+                        ParamValue value = 0;
+                        if(queue->getPoint(p, offset, value) != kResultOk ||
+                           offset != f)
+                            continue;
+                        if(auto* out =
+                               data.outputParameterChanges->addParameterData(
+                                   200, index))
+                            out->addPoint(f, value, index);
+                    }
+                }
                 if(queue->getParameterId() < 100 || queue->getParameterId() > 102) continue;
                 for(int32 p = 0; p < queue->getPointCount(); ++p) {
                     int32 offset = 0; ParamValue value = 0;

@@ -5,6 +5,8 @@ its note grid, or None for an empty cell. Lanes with equal notes share one
 pattern. See FORMAT.md for the record layout.
 """
 import json
+import math
+import re
 from pathlib import Path
 
 PLUGINS = "~/.local/plugins/VST3"
@@ -25,14 +27,72 @@ KICK, SNARE, HAT = 36, 50, 84
 CLOSED, OPEN = .25, 1.5
 
 
+VOICE = Path(__file__).resolve().parents[2] / "plugins/mla_alpha/src/alpha_voice.h"
+FIRST_EDIT = 113
+
+
+def _values(block):
+    """Split a C++ initializer body into numbers, flattening inner braces."""
+    numbers = []
+    for token in re.split(r"[,{}\s]+", block):
+        if not token or token.startswith('u"'):
+            continue
+        if token in ("true", "false"):
+            numbers.append(float(token == "true"))
+        elif token == "kMaxRelease":
+            numbers.append(MAX_RELEASE)
+        else:
+            numbers.append(float(token.rstrip("f")))
+    return numbers
+
+
+_SOURCE = VOICE.read_text()
+MAX_RELEASE = float(re.search(r"kMaxRelease = ([\d.]+)f", _SOURCE).group(1))
+# The edit parameters: (title, low, high, log, steps), in Patch field order.
+EDITS = []
+for title, low, high, log, steps in re.findall(
+        r'\{u"([^"]+)", u"[^"]*", ([^,]+), ([^,]+), (true|false), (\d+)\}', _SOURCE):
+    low, high = _values(low)[0], _values(high)[0]
+    EDITS.append((title, low, high, log == "true", int(steps)))
+# Each preset's settings in plugin order, with the Patch defaults for
+# omitted trailing fields: LFO rate 4.8 Hz, no LFO delay, envelope VCA, and
+# no drive.
+DEFAULTS = (4.8, 0., 0., 1.)
+PATCHES = []
+_TABLE = _SOURCE[_SOURCE.index("kPatches[]"):_SOURCE.index("kPatchCount")]
+for _, body in re.findall(r'\{u"([^"]+)",\n(.*?)\},\n(?=\s*(?:\{u|//|\};))', _TABLE, re.S):
+    values = _values(body)
+    missing = len(EDITS) - len(values)
+    values += DEFAULTS[len(DEFAULTS) - missing:] if missing else []
+    PATCHES.append(values)
+assert len(PATCHES) == len(PRESETS) and all(len(v) == len(EDITS) for v in PATCHES)
+
+
+def _normalized(index, plain):
+    _, low, high, log, _ = EDITS[index]
+    plain = min(max(plain, low), high)
+    if log:
+        return math.log(plain / low) / math.log(high / low)
+    return (plain - low) / (high - low)
+
+
 def alpha(preset, output, brightness=.5, resonance=.5, attack=.5, release=.5,
-          glide=0.):
-    """Mla Alpha settings: a preset name and the trims around it. Glide
-    above 0 plays mono legato."""
+          glide=0., edits=None):
+    """Mla Alpha settings: a preset name, the trims around it, and the edit
+    buffer, which starts as the preset. edits overrides edit parameters by
+    title, in their own units, such as {"Cutoff": 3000}. Glide above 0
+    plays mono legato."""
     program = PRESETS.index(preset)
-    return {100: program / (len(PRESETS) - 1), 101: output, 102: brightness,
-            103: resonance, 104: .5, 105: .5, 106: attack, 107: release,
-            108: .5, 109: .5, 110: 0., 111: 0., 112: glide}
+    params = {100: program / (len(PRESETS) - 1), 101: output, 102: brightness,
+              103: resonance, 104: .5, 105: .5, 106: attack, 107: release,
+              108: .5, 109: .5, 110: 0., 111: 0., 112: glide}
+    plain = list(PATCHES[program])
+    titles = [edit[0] for edit in EDITS]
+    for title, value in (edits or {}).items():
+        plain[titles.index(title)] = value
+    for index, value in enumerate(plain):
+        params[FIRST_EDIT + index] = _normalized(index, value)
+    return params
 
 
 class Grid:

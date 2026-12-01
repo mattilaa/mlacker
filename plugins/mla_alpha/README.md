@@ -20,9 +20,10 @@ models, and the patches are original.
 ## Presets
 
 Set **Preset** to a number from the table in mlacker's instrument editor.
-VST3 hosts with a program browser display the preset names. The host saves
-the selection and parameter trims with the project. New notes use the
-selected sound.
+VST3 hosts with a program browser display the preset names. Choosing a preset
+loads its settings into the edit parameters, as on the Alpha Juno, and you
+can then change any of them. The host saves the preset, the edits and the
+trims with the project.
 
 | Number | Preset | Sound |
 | --- | --- | --- |
@@ -61,10 +62,35 @@ included. Alpha Tour plays every preset, Hoover Solo plays only the Hoover,
 Warehouse Signal is a gliding-hoover rave track, and the Wedlock-style demo
 is 179 BPM Dutch hardcore.
 
+## Edit parameters
+
+Every setting of the sound is a parameter, in the order of the Alpha Juno
+panel. Sounding notes follow edits at once. In mlacker the editor shows them
+normalized from 0 to 1; hosts that show units display the values below.
+
+| Group | Parameters | Range |
+| --- | --- | --- |
+| DCO | Saw, Pulse, Sub and Noise Level | 0 to 1 |
+| | Pulse Width, the widest pulse | 0.02 to 0.98 |
+| | PWM Depth, how far the LFO narrows it | 0 to 0.96 |
+| | PWM Rate | 0.05 to 20 Hz |
+| | Saw Chop, from a plain saw to one chopped by the octave-up pulse | 0 to 1 |
+| | Sub Width; Sub Octave, one or two octaves down | 0.05 to 0.95; 1 or 2 |
+| VCF and HPF | Cutoff; HPF Cutoff | 20 Hz to 20 kHz; 10 Hz to 8 kHz |
+| | Resonance, up to self-oscillation | 0 to 1 |
+| | VCF Env Depth; VCF LFO Depth | −6 to 6 octaves; 0 to 4 octaves |
+| ENV | DCO Env Depth, the pitch envelope | −48 to 48 semitones |
+| | Env T1 to T4 (attack, break, decay, release) | 1 ms to 12 s |
+| | Env L1 to L3 (attack, break, sustain level) | 0 to 1 |
+| Chorus | Chorus Mix; Chorus Rate | 0 to 1; 0.05 to 10 Hz |
+| LFO | Vibrato Depth; LFO Rate; LFO Delay | 0 to 2 semitones; 0.05 to 20 Hz; 0 to 5 s |
+| VCA | Gate VCA, which holds the level while the key is down | off or on |
+| | VCA Drive, overdrive from a hot VCA | 1 to 8 |
+
 ## Controls
 
 Brightness, Resonance, PWM, Pitch Envelope, Attack, Release, and Chorus Mix
-are offsets from the selected sound. Their midpoint leaves the preset's
+are offsets from the edit parameters, for quick changes and MIDI control. Their midpoint leaves the preset's
 setting intact. Output ranges from mute to full level. The synth responds to
 MIDI velocity, pitch bend (±2 semitones), mod wheel, and sustain. Hosts with
 VST3 MIDI mapping can also send CC 5 for glide, CC 7 for output, CC 71 for

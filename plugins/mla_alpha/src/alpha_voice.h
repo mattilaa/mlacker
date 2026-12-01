@@ -29,7 +29,7 @@ struct Patch
     float lfoHz = 4.8f, lfoDelay = 0.f;
     // Gate VCA mode: the envelope still moves pitch and cutoff, but the
     // level follows the key with only a click-free ramp.
-    bool gate = false;
+    float gate = 0.f;
     // VCA overdrive. The Alpha Juno distorts when its VCA level is set
     // high; above 1 the voice clips harder and gets somewhat louder.
     float drive = 1.f;
@@ -499,6 +499,132 @@ inline constexpr Patch kPatches[] = {
 };
 constexpr int kPatchCount = sizeof(kPatches) / sizeof(kPatches[0]);
 
+// Every patch setting as an editable parameter, in the order of the Alpha
+// Juno panel: DCO, VCF and HPF, ENV, chorus, LFO, VCA.
+struct EditSpec
+{
+    const char16_t* title;
+    const char16_t* unit;
+    float low, high;
+    bool log;
+    int steps;
+};
+
+inline constexpr EditSpec kEdits[] = {
+    {u"Saw Level", u"", 0, 1, false, 0},
+    {u"Pulse Level", u"", 0, 1, false, 0},
+    {u"Sub Level", u"", 0, 1, false, 0},
+    {u"Noise Level", u"", 0, 1, false, 0},
+    {u"Pulse Width", u"", .02f, .98f, false, 0},
+    {u"PWM Depth", u"", 0, .96f, false, 0},
+    {u"PWM Rate", u"Hz", .05f, 20, true, 0},
+    {u"Saw Chop", u"", 0, 1, false, 0},
+    {u"Sub Width", u"", .05f, .95f, false, 0},
+    {u"Sub Octave", u"oct", 1, 2, false, 1},
+    {u"Cutoff", u"Hz", 20, 20000, true, 0},
+    {u"Resonance", u"", 0, 1, false, 0},
+    {u"HPF Cutoff", u"Hz", 10, 8000, true, 0},
+    {u"VCF Env Depth", u"oct", -6, 6, false, 0},
+    {u"DCO Env Depth", u"st", -48, 48, false, 0},
+    {u"Env T1", u"s", .001f, kMaxRelease, true, 0},
+    {u"Env T2", u"s", .001f, kMaxRelease, true, 0},
+    {u"Env T3", u"s", .001f, kMaxRelease, true, 0},
+    {u"Env T4", u"s", .001f, kMaxRelease, true, 0},
+    {u"Env L1", u"", 0, 1, false, 0},
+    {u"Env L2", u"", 0, 1, false, 0},
+    {u"Env L3", u"", 0, 1, false, 0},
+    {u"Chorus Mix", u"", 0, 1, false, 0},
+    {u"Chorus Rate", u"Hz", .05f, 10, true, 0},
+    {u"Vibrato Depth", u"st", 0, 2, false, 0},
+    {u"VCF LFO Depth", u"oct", 0, 4, false, 0},
+    {u"LFO Rate", u"Hz", .05f, 20, true, 0},
+    {u"LFO Delay", u"s", 0, 5, false, 0},
+    {u"Gate VCA", u"", 0, 1, false, 1},
+    {u"VCA Drive", u"", 1, 8, false, 0},
+};
+constexpr int kEditCount = sizeof(kEdits) / sizeof(kEdits[0]);
+
+inline float& editField(Patch& p, int index)
+{
+    switch(index)
+    {
+    case 0:
+        return p.saw;
+    case 1:
+        return p.pulse;
+    case 2:
+        return p.sub;
+    case 3:
+        return p.noise;
+    case 4:
+        return p.width;
+    case 5:
+        return p.pwm;
+    case 6:
+        return p.pwmHz;
+    case 7:
+        return p.pwmSaw;
+    case 8:
+        return p.subWidth;
+    case 9:
+        return p.subOctave;
+    case 10:
+        return p.cutoff;
+    case 11:
+        return p.resonance;
+    case 12:
+        return p.highpass;
+    case 13:
+        return p.filterEnv;
+    case 14:
+        return p.pitchEnv;
+    case 15:
+    case 16:
+    case 17:
+    case 18:
+        return p.times[index - 15];
+    case 19:
+    case 20:
+    case 21:
+        return p.levels[index - 19];
+    case 22:
+        return p.chorus;
+    case 23:
+        return p.chorusHz;
+    case 24:
+        return p.vibrato;
+    case 25:
+        return p.filterLfo;
+    case 26:
+        return p.lfoHz;
+    case 27:
+        return p.lfoDelay;
+    case 28:
+        return p.gate;
+    default:
+        return p.drive;
+    }
+}
+
+inline float editPlain(int index, double normalized)
+{
+    const auto& spec = kEdits[index];
+    const float n = std::clamp(static_cast<float>(normalized), 0.f, 1.f);
+    if(spec.log)
+        return spec.low * std::pow(spec.high / spec.low, n);
+    const float value = spec.low + n * (spec.high - spec.low);
+    return spec.steps ? std::round(value) : value;
+}
+
+inline double editNormalized(int index, float plain)
+{
+    const auto& spec = kEdits[index];
+    const float value = std::clamp(plain, spec.low, spec.high);
+    if(spec.log)
+        return std::log(value / spec.low) / std::log(spec.high / spec.low);
+    return (value - spec.low) / (spec.high - spec.low);
+}
+
 // A rational tanh, accurate to 2% and exact at the clip point.
 inline float softClip(float x)
 {
@@ -733,7 +859,7 @@ struct Voice
         const float open = env.stage == Envelope::Release ? 0.f : 1.f;
         gateLevel += (open - gateLevel) * std::min(1.f, 400.f / rate);
         const float amp =
-            (p.gate ? gateLevel : shape) * (.28f + .72f * velocity);
+            (p.gate > .5f ? gateLevel : shape) * (.28f + .72f * velocity);
         last = std::tanh(low * 1.9f * p.drive) / std::sqrt(std::sqrt(p.drive)) *
                    amp +
                stealTail;

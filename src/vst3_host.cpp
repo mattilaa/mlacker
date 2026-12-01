@@ -42,6 +42,9 @@ public:
     EventList incoming{4096}, outgoing{512};
     ProcessContext context{};
     mlacker::ParameterChanges parameters;
+    // Values the plugin changes itself, such as a preset loading its
+    // settings. They update the cache, which the editor and saving read.
+    mlacker::ParameterChanges changed;
     ParamID midiParameters[16][130];
     struct CachedParameter {
         ParameterInfo info{};
@@ -177,7 +180,8 @@ public:
         context.sampleRate = rate; context.tempo = 120;
         data.processContext = &context; data.processMode = kRealtime;
         data.inputEvents = eventInputs ? &incoming : nullptr; data.outputEvents = &outgoing;
-        data.inputParameterChanges = &parameters; data.outputParameterChanges = nullptr;
+        data.inputParameterChanges = &parameters;
+        data.outputParameterChanges = &changed;
         auto controller = provider->getControllerPtr();
         // Separate controllers may initially expose defaults unrelated to the
         // processor's loaded patch. Synchronize before caching/saving values.
@@ -435,9 +439,29 @@ public:
         }
         auto &output = data.outputs[0]; output.silenceFlags = 0;
         for(int32 ch = 0; ch < output.numChannels; ++ch) std::fill_n(output.channelBuffers32[ch], frames, 0.f);
+        changed.clear();
         try {
             if(processor->process(data) != kResultOk) return -1;
         } catch(...) { return -1; }
+        for(int32 q = 0; q < changed.getParameterCount(); ++q)
+        {
+            auto* queue = changed.getParameterData(q);
+            int32 offset = 0;
+            ParamValue value = 0;
+            if(!queue || queue->getPointCount() < 1 ||
+               queue->getPoint(queue->getPointCount() - 1, offset, value) !=
+                   kResultOk ||
+               !std::isfinite(value))
+                continue;
+            const ParamID id = queue->getParameterId();
+            for(int32 i = 0; i < parameterCount; ++i)
+                if(cached[i].info.id == id)
+                {
+                    cached[i].value.store(std::clamp(value, 0.0, 1.0),
+                                          std::memory_order_relaxed);
+                    break;
+                }
+        }
         for(size_t bus = 0; bus < aux.size(); ++bus) {
             const auto &buffers = data.outputs[bus + 1];
             float *interleaved = aux[bus].data();
