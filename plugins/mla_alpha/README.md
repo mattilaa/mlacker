@@ -5,8 +5,10 @@ Roland Alpha Juno 2. Each voice mixes a saw, optionally chopped by a PWM pulse a
 pulse, a sub
 oscillator one or two octaves down, and noise. The DCO and PWM LFO run
 freely, so notes start at any phase. A high-pass filter feeds a resonant
-24 dB/octave low-pass filter, modeled as four OTA stages with global feedback.
-Resonance thins the bass as it rises, as on the original. A four-time,
+24 dB/octave low-pass filter, modeled as four saturating OTA stages with
+global feedback, like the IR3R05. Loud notes and resonance compress, and
+resonance thins the bass as it rises, as on the original. PWM sweeps one way,
+as on the Alpha Juno: the LFO narrows the pulse from its set width and back. A four-time,
 three-level envelope with exponential segments shapes pitch, cutoff and
 volume. Each patch sets its own LFO rate and delay. A separate PWM LFO and a
 Juno-style stereo BBD chorus add movement. The filters and chorus are DSP

@@ -15,7 +15,9 @@ constexpr int kVoices = 6;
 struct Patch
 {
     const char16_t* name;
-    // DCO mix and modulation. The sub has its own level and shape.
+    // DCO mix and modulation. As on the Alpha Juno, PWM sweeps one way:
+    // the LFO narrows the pulse from width by up to pwm and back. The sub
+    // has its own level and shape, one or two octaves down.
     float saw, pulse, sub, noise, width, pwm, pwmHz;
     float pwmSaw, subWidth, subOctave;
     // VCF, HPF, and shared envelope amounts, in octaves/semitones.
@@ -33,7 +35,8 @@ struct Patch
 inline constexpr Patch kPatches[] = {
     // Alpha Juno hoover voicing after the forum settings for "What The?":
     // saw 3 (the ramp chopped by an octave-up pulse), a PWM pulse at full
-    // depth and a fast rate, a square sub, and a fast chorus. The envelope
+    // depth and a fast rate, sub 5 (a pulse two octaves down), and a fast
+    // chorus. The envelope
     // scoops the pitch up into each note and opens the filter, which has
     // no resonance. Gate VCA mode ends notes with no tail.
     {u"Oldskool Hardcore Hoover",
@@ -42,11 +45,11 @@ inline constexpr Patch kPatches[] = {
      .40f,
      .03f,
      .50f,
-     .44f,
+     .47f,
      5.6f,
      1.f,
-     .50f,
-     1,
+     .25f,
+     2,
      1500,
      0,
      30,
@@ -377,6 +380,13 @@ inline constexpr Patch kPatches[] = {
 };
 constexpr int kPatchCount = sizeof(kPatches) / sizeof(kPatches[0]);
 
+// A rational tanh, accurate to 2% and exact at the clip point.
+inline float softClip(float x)
+{
+    x = std::clamp(x, -3.f, 3.f);
+    return x * (27.f + x * x) / (27.f + 9.f * x * x);
+}
+
 inline float wrap(float phase)
 {
     return phase - std::floor(phase);
@@ -458,9 +468,10 @@ struct Envelope
     }
 };
 
-// Four OTA one-pole stages with global negative feedback, solved without a
-// unit delay. The tanh at the input lets resonance compress, and the
-// feedback thins the bass as it rises.
+// Four OTA one-pole stages with global negative feedback, as in the
+// IR3R05, solved without a unit delay. Each OTA's output current follows
+// the tanh of its input difference, so loud notes and resonance compress,
+// and the feedback thins the bass as resonance rises.
 struct Ladder
 {
     std::array<float, 4> state{};
@@ -473,10 +484,10 @@ struct Ladder
             sum = sum * G + s / (1.f + g);
         const float G4 = G * G * G * G;
         const float estimate = (G4 * input + sum) / (1.f + feedback * G4);
-        float x = std::tanh(input - feedback * estimate);
+        float x = softClip(input - feedback * estimate);
         for(auto& s : state)
         {
-            const float v = (x - s) * G;
+            const float v = (softClip(x) - softClip(s)) * G;
             x = v + s;
             s = x + v;
         }
@@ -544,7 +555,8 @@ struct Voice
             0.000001f, .45f);
         const float subStep = step * (p.subOctave == 2 ? .25f : .5f);
         const float width = std::clamp(
-            p.width + (p.pwm + pwmTrim) * triangle(pwmPhase), .06f, .94f);
+            p.width - (p.pwm + pwmTrim) * (.5f + .5f * triangle(pwmPhase)),
+            .02f, .98f);
         const float atStart = blep(phase, step);
         const float saw = 2.f * phase - 1.f - atStart;
         // The Alpha Juno ramp is ANDed with the PWM pulse an octave up: the
