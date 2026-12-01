@@ -23,31 +23,44 @@ struct Patch
     std::array<float, 4> times;
     std::array<float, 3> levels;
     float chorus, chorusHz, vibrato, filterLfo;
+    // The LFO rate and the time before vibrato and filter LFO fade in.
+    float lfoHz = 4.8f, lfoDelay = 0.f;
+    // Gate VCA mode: the envelope still moves pitch and cutoff, but the
+    // level follows the key with only a click-free ramp.
+    bool gate = false;
 };
 
 inline constexpr Patch kPatches[] = {
+    // Alpha Juno hoover voicing after the forum settings for "What The?":
+    // saw 3 (the ramp chopped by an octave-up pulse), a PWM pulse at full
+    // depth and a fast rate, a square sub, and a fast chorus. The envelope
+    // scoops the pitch up into each note and opens the filter, which has
+    // no resonance. Gate VCA mode ends notes with no tail.
     {u"Oldskool Hardcore Hoover",
-     .90f,
-     .48f,
-     .47f,
-     .015f,
-     .39f,
-     .28f,
-     2.1f,
-     .92f,
-     .31f,
+     1.f,
+     .55f,
+     .40f,
+     .03f,
+     .50f,
+     .44f,
+     5.6f,
+     1.f,
+     .50f,
      1,
-     5100,
-     .17f,
-     65,
-     1.10f,
-     13,
-     {.075f, .30f, .38f, .32f},
-     {1, .74f, .70f},
-     .85f,
-     .89f,
-     .23f,
-     .10f},
+     1500,
+     0,
+     30,
+     1.8f,
+     10,
+     {.10f, .12f, .10f, .06f},
+     {1, 1, 1},
+     1.f,
+     2.6f,
+     0,
+     0,
+     4.8f,
+     0,
+     true},
     {u"Pad - Warm Analog",
      .76f,
      .25f,
@@ -69,7 +82,9 @@ inline constexpr Patch kPatches[] = {
      .70f,
      .33f,
      .035f,
-     .15f},
+     .15f,
+     5.2f,
+     .9f},
     {u"Pad - Velvet Strings",
      .90f,
      .58f,
@@ -91,7 +106,9 @@ inline constexpr Patch kPatches[] = {
      .88f,
      .59f,
      .09f,
-     .19f},
+     .19f,
+     5.2f,
+     .9f},
     {u"Pad - Midnight PWM",
      .19f,
      .99f,
@@ -113,7 +130,9 @@ inline constexpr Patch kPatches[] = {
      .76f,
      .44f,
      .021f,
-     .36f},
+     .36f,
+     5.2f,
+     .9f},
     {u"Pad - Glass Horizon",
      .52f,
      .46f,
@@ -135,7 +154,9 @@ inline constexpr Patch kPatches[] = {
      .78f,
      .25f,
      .045f,
-     .24f},
+     .24f,
+     5.2f,
+     .9f},
     {u"Pad - Slow Bloom",
      .80f,
      .20f,
@@ -157,7 +178,9 @@ inline constexpr Patch kPatches[] = {
      .74f,
      .41f,
      .03f,
-     .47f},
+     .47f,
+     5.2f,
+     .9f},
     {u"Pad - Air Choir",
      .31f,
      .78f,
@@ -179,7 +202,9 @@ inline constexpr Patch kPatches[] = {
      .88f,
      .67f,
      .068f,
-     .09f},
+     .09f,
+     5.2f,
+     .9f},
     {u"Pad - Tidal Brass",
      .94f,
      .28f,
@@ -201,7 +226,9 @@ inline constexpr Patch kPatches[] = {
      .57f,
      .29f,
      .04f,
-     .35f},
+     .35f,
+     5.2f,
+     .9f},
     {u"Pad - Deep Space",
      .47f,
      .48f,
@@ -223,7 +250,9 @@ inline constexpr Patch kPatches[] = {
      .92f,
      .21f,
      .052f,
-     .54f},
+     .54f,
+     5.2f,
+     .9f},
     {u"Pad - Frosted Organ",
      .10f,
      .88f,
@@ -245,7 +274,9 @@ inline constexpr Patch kPatches[] = {
      .66f,
      .54f,
      .025f,
-     .09f},
+     .09f,
+     5.2f,
+     .9f},
     {u"Pad - Afterglow",
      .65f,
      .61f,
@@ -267,7 +298,9 @@ inline constexpr Patch kPatches[] = {
      .95f,
      .31f,
      .057f,
-     .37f},
+     .37f,
+     5.2f,
+     .9f},
     {u"Alpha Pulse Bass",
      .52f,
      .81f,
@@ -311,7 +344,36 @@ inline constexpr Patch kPatches[] = {
      .51f,
      .61f,
      .11f,
-     .23f},
+     .23f,
+     5.8f,
+     .38f},
+    // A resonant saw line for acid riffs. Gate VCA mode holds the level
+    // while the filter envelope snaps shut, and velocity sets the accent.
+    {u"Acid Line",
+     1.f,
+     0,
+     0,
+     0,
+     .50f,
+     0,
+     .1f,
+     0,
+     .50f,
+     1,
+     300,
+     .80f,
+     30,
+     4.4f,
+     0,
+     {.003f, .17f, .2f, .05f},
+     {1, 0, 0},
+     0,
+     .5f,
+     0,
+     0,
+     4.8f,
+     0,
+     true},
 };
 constexpr int kPatchCount = sizeof(kPatches) / sizeof(kPatches[0]);
 
@@ -381,8 +443,11 @@ struct Envelope
             std::min(kMaxRelease, patch.times[segment] * scale);
         position = std::min(1.f, position + 1.f / (duration * rate));
         const float target = releasing ? 0.f : patch.levels[segment];
+        // RC-style segments: a gently bowed attack, exponential decay and
+        // release that reach the target within the segment time.
+        const float bend = stage == Attack ? 1.2f : 4.5f;
         const float curve =
-            stage == Attack ? position : position * (2.f - position);
+            (1.f - std::exp(-bend * position)) / (1.f - std::exp(-bend));
         level = start + (target - start) * curve;
         if(position >= 1.f)
         {
@@ -393,18 +458,29 @@ struct Envelope
     }
 };
 
-struct FilterPolePair
+// Four OTA one-pole stages with global negative feedback, solved without a
+// unit delay. The tanh at the input lets resonance compress, and the
+// feedback thins the bass as it rises.
+struct Ladder
 {
-    float integrator1 = 0, integrator2 = 0;
+    std::array<float, 4> state{};
 
-    float lowpass(float input, float g, float damping)
+    float tick(float input, float g, float feedback)
     {
-        const float band = (integrator1 + g * (input - integrator2)) /
-                           (1.f + g * (g + damping));
-        const float low = integrator2 + g * band;
-        integrator1 = 2.f * band - integrator1;
-        integrator2 = 2.f * low - integrator2;
-        return low;
+        const float G = g / (1.f + g);
+        float sum = 0.f;
+        for(const float s : state)
+            sum = sum * G + s / (1.f + g);
+        const float G4 = G * G * G * G;
+        const float estimate = (G4 * input + sum) / (1.f + feedback * G4);
+        float x = std::tanh(input - feedback * estimate);
+        for(auto& s : state)
+        {
+            const float v = (x - s) * G;
+            x = v + s;
+            s = x + v;
+        }
+        return x;
     }
 };
 
@@ -412,10 +488,11 @@ struct Voice
 {
     const Patch* patch = nullptr;
     Envelope env;
-    FilterPolePair filter1, filter2;
-    float frequency = 0, velocity = 0, phase = 0, subPhase = 0,
-          highpassMemory = 0;
-    float g = 0, pwmPhase = 0;
+    Ladder filter;
+    // The sounding key, which glides toward pitch in mono legato mode.
+    float note = 60, glide = 1;
+    float velocity = 0, phase = 0, subPhase = 0, highpassMemory = 0;
+    float g = 0, pwmPhase = 0, lfoTime = 0, gateLevel = 0;
     // Retain the last sample as a short tail on voice stealing.
     float last = 0, stealTail = 0;
     int filterCountdown = 0;
@@ -427,6 +504,16 @@ struct Voice
     bool active() const
     {
         return env.stage != Envelope::Idle;
+    }
+
+    // The DCO and PWM LFO run freely, so a note starts at any phase.
+    void start(uint32_t seed)
+    {
+        noiseSeed = seed | 1u;
+        phase = static_cast<float>(seed >> 8) / 16777216.f;
+        subPhase = phase * (patch->subOctave == 2 ? .25f : .5f);
+        pwmPhase = wrap(phase * 7.f);
+        env.enter(Envelope::Attack);
     }
 
     float tick(float rate, float bend, float modulation, float lfo,
@@ -443,20 +530,32 @@ struct Voice
             return 0.f;
         }
         pwmPhase = wrap(pwmPhase + p.pwmHz / rate);
+        note += (pitch - note) * glide;
+        lfoTime += 1.f / rate;
+        const float fade =
+            p.lfoDelay > 0.f
+                ? std::clamp(2.f * lfoTime / p.lfoDelay - 1.f, 0.f, 1.f)
+                : 1.f;
         const float semitones =
-            bend + (p.vibrato + modulation) * lfo +
+            bend + (p.vibrato * fade + modulation) * lfo +
             (p.pitchEnv + pitchEnvTrim) * (shape - p.levels[2]);
         const float step = std::clamp(
-            frequency * std::exp2(semitones / 12.f) / rate, 0.000001f, .45f);
+            440.f * std::exp2((note - 69.f + semitones) / 12.f) / rate,
+            0.000001f, .45f);
         const float subStep = step * (p.subOctave == 2 ? .25f : .5f);
         const float width = std::clamp(
             p.width + (p.pwm + pwmTrim) * triangle(pwmPhase), .06f, .94f);
         const float atStart = blep(phase, step);
         const float saw = 2.f * phase - 1.f - atStart;
-        // An alpha-style saw with a variable-width gap. Smooth both edges.
-        const float chopped = (phase < width ? 2.f * phase - 1.f : 0.f) -
-                              .5f * atStart -
-                              (width - .5f) * blep(wrap(phase - width), step);
+        // The Alpha Juno ramp is ANDed with the PWM pulse an octave up: the
+        // saw drops to zero whenever that pulse is low. Smooth each edge by
+        // the size of its jump; the gate opens at the half cycle on zero.
+        const float half = .5f * width;
+        const float chopped =
+            (wrap(2.f * phase) < width ? 2.f * phase - 1.f : 0.f) -
+            .5f * atStart +
+            .5f * (1.f - width) * blep(wrap(phase - half), step) -
+            half * blep(wrap(phase - .5f - half), step);
         noiseSeed = noiseSeed * 1664525u + 1013904223u;
         const float noise =
             static_cast<float>(noiseSeed >> 8) / 8388608.f - 1.f;
@@ -472,24 +571,31 @@ struct Voice
         if(filterCountdown-- == 0)
         {
             const float octave =
-                brightness + p.filterEnv * shape + p.filterLfo * lfo +
-                .45f * (pitch - 60) / 12.f + .6f * (velocity - .5f);
+                brightness + p.filterEnv * shape + p.filterLfo * fade * lfo +
+                .45f * (note - 60.f) / 12.f + .6f * (velocity - .5f);
             const float cutoff =
                 std::clamp(p.cutoff * std::exp2(octave), 25.f, .42f * rate);
             g = std::tan(kPi * cutoff / rate);
             filterCountdown = 7;
         }
-        const float damping =
-            1.42f - 1.27f * std::clamp(p.resonance + resonance, 0.f, 1.f);
-        const float low = filter2.lowpass(
-            filter1.lowpass(oscillator - highpassMemory, g, damping), g, 1.42f);
-        const float amp = shape * (.28f + .72f * velocity);
-        last = std::tanh(low * .82f) * amp + stealTail;
+        // Feedback 4 is the edge of self-oscillation.
+        const float feedback =
+            3.9f * std::clamp(p.resonance + resonance, 0.f, 1.f);
+        const float low = filter.tick(.5f * (oscillator - highpassMemory) *
+                                          (1.f + .6f * feedback),
+                                      g, feedback);
+        const float open = env.stage == Envelope::Release ? 0.f : 1.f;
+        gateLevel += (open - gateLevel) * std::min(1.f, 400.f / rate);
+        const float amp =
+            (p.gate ? gateLevel : shape) * (.28f + .72f * velocity);
+        last = std::tanh(low * 1.9f) * amp + stealTail;
         stealTail *= 1.f - 300.f / rate;
         return last;
     }
 };
 
+// A Juno-style BBD chorus: one triangle LFO sweeps two short delays in
+// opposite directions. The wet path loses its top end like a BBD line.
 class Chorus
 {
 public:
@@ -498,18 +604,27 @@ public:
         delay_.fill(0.f);
         cursor_ = 0;
         phase_ = 0.f;
+        tone_ = {};
     }
 
     std::array<float, 2> tick(float mono, float rate, float speed, float mix)
     {
         delay_[cursor_] = mono;
         phase_ = wrap(phase_ + speed / rate);
-        const float left = tap((.012f + .0036f * triangle(phase_)) * rate);
-        const float right =
-            tap((.0155f + .0036f * triangle(wrap(phase_ + .5f))) * rate);
+        const float sweep = triangle(phase_);
+        const float wet[2] = {tap((.0035f + .0019f * sweep) * rate),
+                              tap((.0035f - .0019f * sweep) * rate)};
         cursor_ = (cursor_ + 1) % delay_.size();
-        return {mono * (1.f - .46f * mix) + left * (.57f * mix),
-                mono * (1.f - .46f * mix) + right * (.57f * mix)};
+        const float smooth = 1.f - std::exp(-2.f * kPi * 7500.f / rate);
+        std::array<float, 2> out{};
+        for(int side = 0; side < 2; ++side)
+        {
+            auto& [first, second] = tone_[side];
+            first += smooth * (wet[side] - first);
+            second += smooth * (first - second);
+            out[side] = mono * (1.f - .32f * mix) + second * (.68f * mix);
+        }
+        return out;
     }
 
 private:
@@ -523,7 +638,8 @@ private:
     }
 
     // Enough for the longest tap at the highest accepted sample rate.
-    std::array<float, 8192> delay_{};
+    std::array<float, 4096> delay_{};
+    std::array<std::array<float, 2>, 2> tone_{};
     unsigned cursor_ = 0;
     float phase_ = 0;
 };

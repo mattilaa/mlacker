@@ -17,7 +17,7 @@ namespace mla_alpha
 
 const FUID kProcessorUID(0x4D6C6141, 0x6C706861, 0x4A554E32, 0x20261130);
 constexpr uint32 kStateMagic = 0x41414C4D; // MLAA
-constexpr uint32 kStateVersion = 1;
+constexpr uint32 kStateVersion = 2;
 
 enum ParameterId : ParamID
 {
@@ -33,13 +33,23 @@ enum ParameterId : ParamID
     kBend,
     kWheel,
     kSustain,
+    kGlide,
     kEnd
 };
 
-// The last three are transient MIDI performance controls.
-constexpr int kSavedCount = kBend - kPreset;
-constexpr std::array<double, kEnd - kPreset> kDefaults{0., .75, .5, .5, .5, .5,
-                                                       .5, .5,  .5, .5, 0., 0.};
+// Bend, wheel and sustain are transient MIDI performance controls. The
+// state stores every other control in ID order. Version 1 had no Glide.
+constexpr std::array<ParamID, 10> kSaved{
+    kPreset,        kOutput, kBrightness, kResonance, kPwm,
+    kPitchEnvelope, kAttack, kRelease,    kChorus,    kGlide};
+constexpr std::array<double, kEnd - kPreset> kDefaults{
+    0., .75, .5, .5, .5, .5, .5, .5, .5, .5, 0., 0., 0.};
+constexpr int kMaxHeld = 16;
+
+constexpr bool isSaved(ParamID id)
+{
+    return id < kBend || id == kGlide;
+}
 
 class Alpha final : public SingleComponentEffect, public IMidiMapping
 {
@@ -88,6 +98,7 @@ public:
         addControl(STR16("Pitch Bend"), kBend);
         addControl(STR16("Mod Wheel"), kWheel);
         addControl(STR16("Sustain Pedal"), kSustain, 1);
+        addControl(STR16("Glide"), kGlide);
         return kResultOk;
     }
 
@@ -104,6 +115,9 @@ public:
             break;
         case kCtrlModWheel:
             id = kWheel;
+            break;
+        case kCtrlPortaTime:
+            id = kGlide;
             break;
         case kCtrlVolume:
             id = kOutput;
@@ -179,9 +193,9 @@ public:
             return kResultFalse;
 
         if(restorePending_.exchange(false, std::memory_order_acquire))
-            for(int i = 0; i < kSavedCount; ++i)
-                controls_[i] = static_cast<float>(
-                    saved_[i].load(std::memory_order_relaxed));
+            for(const auto id : kSaved)
+                controls_[id - kPreset] = static_cast<float>(
+                    saved_[id - kPreset].load(std::memory_order_relaxed));
 
         const int count = collect(data);
         float *left = nullptr, *right = nullptr;
@@ -226,19 +240,24 @@ public:
         IBStreamer stream(state, kLittleEndian);
         uint32 magic = 0, version = 0;
         if(!stream.readInt32u(magic) || magic != kStateMagic ||
-           !stream.readInt32u(version) || version != kStateVersion)
+           !stream.readInt32u(version) || version < 1 ||
+           version > kStateVersion)
             return kResultFalse;
-        std::array<double, kSavedCount> values;
-        for(auto& value : values)
+        const size_t count = version == 1 ? kSaved.size() - 1 : kSaved.size();
+        std::array<double, kSaved.size()> values;
+        for(size_t i = 0; i < kSaved.size(); ++i)
+            values[i] = kDefaults[kSaved[i] - kPreset];
+        for(size_t i = 0; i < count; ++i)
         {
-            if(!stream.readDouble(value) || !std::isfinite(value))
+            if(!stream.readDouble(values[i]) || !std::isfinite(values[i]))
                 return kResultFalse;
-            value = std::clamp(value, 0., 1.);
+            values[i] = std::clamp(values[i], 0., 1.);
         }
-        for(int i = 0; i < kSavedCount; ++i)
+        for(size_t i = 0; i < kSaved.size(); ++i)
         {
-            saved_[i].store(values[i], std::memory_order_relaxed);
-            setParamNormalized(kPreset + i, values[i]);
+            saved_[kSaved[i] - kPreset].store(values[i],
+                                              std::memory_order_relaxed);
+            setParamNormalized(kSaved[i], values[i]);
         }
         restorePending_.store(true, std::memory_order_release);
         return kResultOk;
@@ -252,8 +271,9 @@ public:
         if(!stream.writeInt32u(kStateMagic) ||
            !stream.writeInt32u(kStateVersion))
             return kResultFalse;
-        for(int i = 0; i < kSavedCount; ++i)
-            if(!stream.writeDouble(saved_[i].load(std::memory_order_relaxed)))
+        for(const auto id : kSaved)
+            if(!stream.writeDouble(
+                   saved_[id - kPreset].load(std::memory_order_relaxed)))
                 return kResultFalse;
         return kResultOk;
     }
@@ -282,6 +302,10 @@ private:
     std::array<Voice, kVoices> voices_{};
     Chorus chorus_;
     uint64_t age_ = 0;
+    // Mono legato mode: held keys, newest last, and when the voice let go.
+    std::array<int, kMaxHeld> held_{};
+    int heldCount_ = 0;
+    int64_t clock_ = 0, releasedAt_ = -1;
     float rate_ = 44100.f;
     float lfoPhase_ = 0.f;
 
@@ -313,17 +337,20 @@ private:
         chorus_.reset();
         lfoPhase_ = 0.f;
         age_ = 0;
+        heldCount_ = 0;
+        clock_ = 0;
+        releasedAt_ = -1;
         for(size_t i = 0; i < controls_.size(); ++i)
             controls_[i] = static_cast<float>(
-                i < kSavedCount ? saved_[i].load(std::memory_order_relaxed)
-                                : kDefaults[i]);
+                isSaved(kPreset + i) ? saved_[i].load(std::memory_order_relaxed)
+                                     : kDefaults[i]);
     }
 
     void change(ParamID id, double input)
     {
         const auto value = std::clamp(input, 0., 1.);
         controls_[id - kPreset] = static_cast<float>(value);
-        if(id < kBend)
+        if(isSaved(id))
             saved_[id - kPreset].store(value, std::memory_order_relaxed);
         if(id == kSustain && value < .5)
             for(auto& voice : voices_)
@@ -405,11 +432,52 @@ private:
         return count;
     }
 
+    bool mono() const
+    {
+        return control(kGlide) > 0.f;
+    }
+
+    void release(int pitch)
+    {
+        auto* end = held_.begin() + heldCount_;
+        heldCount_ = static_cast<int>(std::remove(held_.begin(), end, pitch) -
+                                      held_.begin());
+    }
+
+    // In mono mode, a key that arrives while the voice is held, or within
+    // 5 ms of its release, glides there without restarting the envelope.
+    bool legato(const Item& note)
+    {
+        release(note.pitch);
+        if(heldCount_ == kMaxHeld)
+        {
+            std::move(held_.begin() + 1, held_.end(), held_.begin());
+            --heldCount_;
+        }
+        held_[heldCount_++] = note.pitch;
+        auto& voice = voices_[0];
+        const bool recent =
+            releasedAt_ >= 0 && clock_ - releasedAt_ <= .005f * rate_;
+        if(!voice.active() || !(voice.held || recent))
+            return false;
+        if(voice.env.stage == Envelope::Release)
+            voice.env.enter(Envelope::SustainApproach);
+        voice.pitch = note.pitch;
+        voice.channel = note.channel;
+        voice.id = note.id;
+        voice.held = true;
+        return true;
+    }
+
     void noteOn(const Item& note)
     {
+        if(mono() && legato(note))
+            return;
         auto target = std::find_if(voices_.begin(), voices_.end(),
                                    [](const Voice& v) { return !v.active(); });
-        if(target == voices_.end())
+        if(mono())
+            target = voices_.begin();
+        else if(target == voices_.end())
             target = std::min_element(voices_.begin(), voices_.end(),
                                       [](const Voice& a, const Voice& b)
                                       {
@@ -425,16 +493,33 @@ private:
         target->channel = note.channel;
         target->id = note.id;
         target->velocity = static_cast<float>(note.value);
-        target->frequency = 440.f * std::exp2((note.pitch - 69) / 12.f);
+        target->note = static_cast<float>(note.pitch);
         target->patch = &patch();
         target->held = true;
         target->age = ++age_;
-        target->noiseSeed = static_cast<uint32_t>(age_) * 104729u;
-        target->env.enter(Envelope::Attack);
+        target->start(static_cast<uint32_t>(age_) * 2654435761u);
     }
 
     void noteOff(const Item& note)
     {
+        if(mono())
+        {
+            release(note.pitch);
+            auto& voice = voices_[0];
+            if(!voice.held || voice.pitch != note.pitch)
+                return;
+            // Glide back to the newest key still held.
+            if(heldCount_ > 0)
+            {
+                voice.pitch = held_[heldCount_ - 1];
+                return;
+            }
+            voice.held = false;
+            releasedAt_ = clock_;
+            if(control(kSustain) < .5f)
+                voice.env.enter(Envelope::Release);
+            return;
+        }
         Voice* match = nullptr;
         for(auto& voice : voices_)
         {
@@ -468,11 +553,17 @@ private:
         const float mix =
             std::clamp(selected.chorus + trim(kChorus) * 2.f, 0.f, 1.f);
         const float output = control(kOutput) * .29f;
+        // Glide sets a 5 ms to 0.6 s time constant for the pitch to follow.
+        const float glideTime = .005f + .6f * control(kGlide) * control(kGlide);
+        const float glide =
+            mono() ? 1.f - std::exp(-1.f / (glideTime * rate_)) : 1.f;
+        for(auto& voice : voices_)
+            voice.glide = glide;
 
         for(int32 i = first; i < end; ++i)
         {
             float mono = 0.f;
-            lfoPhase_ = wrap(lfoPhase_ + 4.8f / rate_);
+            lfoPhase_ = wrap(lfoPhase_ + selected.lfoHz / rate_);
             const float lfo = triangle(lfoPhase_);
             for(auto& voice : voices_)
                 mono +=
@@ -482,6 +573,7 @@ private:
                 chorus_.tick(mono, rate_, selected.chorusHz, mix);
             left[i] = std::tanh(stereo[0] * output);
             right[i] = std::tanh(stereo[1] * output);
+            ++clock_;
         }
     }
 };
