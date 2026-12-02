@@ -52,13 +52,13 @@ build/cmake/bin/mlacker examples/mla_alpha_warehouse_signal.mlaproj
 
 ## Wedlock style
 
-An original 1994-style Dutch hardcore demo at 179 BPM in C# minor, in the
-manner of Wedlock's *Acid Rain*. Gabber Lead is the hoover's PWM saw, sub and
-chorus with the pitch sweep removed and the VCA driven hard, so it plays a
-tight, syncopated staccato riff anchored on C# with D#, E and G# tension. The
-overdriven Analog Kick pounds every beat, and an Acid Line bubbles on the same
-C# groove underneath. Each row is four bars: row 3 is the first drop, row 5
-is the break, and row 6 rolls the kick into the last drops.
+One four-bar Mla Alpha Gabber Lead pattern at 179 BPM, loosely inspired by
+the *Acid Rain* reference clip. The lead pulses around F
+before gliding up at the start of the second bar. Short 1/64-note hits
+break up the longer slides. The **PB** column adds pitch scoops and dips
+within held notes. The patch uses a PWM saw, a strong two-octave sub,
+a resonant low-pass filter, driven VCA, stereo chorus,
+1 ms attack, and 1 ms release. Play matrix row 1 to loop the riff.
 
 ```sh
 build/cmake/bin/mlacker examples/mla_alpha_wedlock_style.mlaproj

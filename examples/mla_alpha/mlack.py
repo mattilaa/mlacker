@@ -98,8 +98,10 @@ def alpha(preset, output, brightness=.5, resonance=.5, attack=.5, release=.5,
 class Grid:
     """One lane's note cells for a scene."""
 
-    def __init__(self, rows, columns, track=None):
-        self.cells = [[""] * (4 * columns) for _ in range(rows)]
+    def __init__(self, rows, columns, track=None, controls=()):
+        self.note_columns = columns
+        self.controls = tuple(controls)
+        self.cells = [[""] * (4 * columns + len(self.controls)) for _ in range(rows)]
         # (track name, instrument slot) to play this cell with an instrument
         # other than its lane's.
         self.track = track
@@ -112,6 +114,9 @@ class Grid:
 
     def empty(self):
         return not any(any(row) for row in self.cells)
+
+    def automate(self, row, column, values):
+        self.cells[row][4 * self.note_columns + column] = " ".join(map(str, values))
 
 
 def legato(line, reach=4):
@@ -155,7 +160,7 @@ def write(folder, bpm, rows, instruments, lanes, scenes, inserts=()):
                 cells.append(0)
                 continue
             track = grid.track or lane[1:3]
-            key = (index, track, tuple(map(tuple, grid.cells)))
+            key = (index, track, grid.controls, tuple(map(tuple, grid.cells)))
             prefix = lane[0] if grid.track is None else track[0]
             name = scene if prefix == scene else f"{prefix} {scene}"
             entry = patterns.setdefault(key, (len(patterns) + 1, name))
@@ -164,10 +169,13 @@ def write(folder, bpm, rows, instruments, lanes, scenes, inserts=()):
 
     count = len(patterns)
     emit(1, count + 1, count)
-    for (index, (track, slot), notes), (pattern_id, name) in patterns.items():
-        columns = len(notes[0]) // 4
+    for (index, (track, slot), controls, notes), (pattern_id, name) in patterns.items():
+        columns = (len(notes[0]) - len(controls)) // 4
         emit(pattern_id, name, 2, 0, 1, 0, 0, 1, 1, 0, 1)
-        emit(track, 0, 100, 0, 0, 1, slot, columns, 0, 1, 0, 0)
+        emit(track, 0, 100, 0, 0, 1, slot, columns, 0, 1, len(controls))
+        for control in controls:
+            emit(*control)
+        emit(0)
         emit(len(notes))
         for number, row in enumerate(notes, 1):
             emit(len(row) + 1, f"{number:03d}", *row)
@@ -181,7 +189,7 @@ def write(folder, bpm, rows, instruments, lanes, scenes, inserts=()):
         emit(f"{PLUGINS}/{bundle}.vst3", len(params))
         for key, value in params.items():
             emit(key, float(value))
-    for index, _, _ in patterns:
+    for index, _, _, _ in patterns:
         chain = (tuple(lanes[index][4]) + (0, 0, 0, 0))[:4]
         emit(1, *chain)
     emit(0, -1, "SAMPLER_PADS", 0, "SONG_MATRIX", len(columns) - 1)

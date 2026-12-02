@@ -1,120 +1,90 @@
 #!/usr/bin/env python3
-"""Write the editable mlacker project for the Wedlock-style gabber demo: an
-original 1994-style Dutch hardcore track in the manner of Acid Rain. Every
-part is Mla Alpha, and the grit comes from its VCA drive."""
+"""Write the solo Mla Alpha Gabber Lead pattern for the Wedlock-style demo."""
 from pathlib import Path
 
-from mlack import CLOSED, HAT, KICK, OPEN, SNARE, Grid, alpha, write
+from mlack import Grid, alpha, write
 
 BPM = 179
-ROWS = 64  # Four bars per scene.
-LEAD = 61  # C#4
-ACID = 37  # C#2
-
-# Pattern prefix, track name, instrument slot, note columns, inserts.
-LANES = (
-    ("Kick", "Analog Kick", 1, 1, ()),
-    ("Snare", "Noise Snare", 2, 1, ()),
-    ("Hats", "Noise Hat", 3, 1, ()),
-    ("Lead", "Gabber Lead", 4, 1, ()),
-    ("Acid", "Acid Line", 5, 1, ()),
-    ("Pad", "Velvet Strings", 6, 3, ()),
+ROWS = 64
+# The two-bar cycle stays near F through the first bar, rises at the start
+# of the second, then returns. Notes within a phrase overlap so the VCA stays open.
+# Separate phrases leave a gap so the next note strikes from silence.
+# Events are (tracker row, MIDI pitch, length in rows).
+# A row is a sixteenth note, so .25 rows is a sixty-fourth note.
+PHRASES = (
+    ((0, 65, 3.00),),
+    ((3.25, 65, .25),),
+    ((3.75, 65, .25),),
+    ((4, 65, 2.10), (6, 64, 1.10), (7, 65, .65)),
+    ((8, 65, 1.10), (9, 66, 1.60), (10.5, 65, 1.20)),
+    ((11.75, 65, .25),),
+    ((12, 65, 2.10), (14, 64, 1.10), (15, 65, 1.10),
+     (16, 67, 1.10), (17, 66, 2.80)),
+    ((20, 65, 2.10), (22, 64, 1.65)),
+    ((24, 65, 3.00),),
+    ((27.25, 65, .25),),
+    ((27.75, 65, .25),),
+    ((28, 65, 1.10), (29, 66, 1.60), (30.5, 67, 1.15)),
 )
 
-SCENES = (
-    ("Static", "intro"),
-    ("Pressure", "groove"),
-    ("Rain", "drop"),
-    ("Downpour", "answer"),
-    ("Eye", "break"),
-    ("Roll", "roll"),
-    ("Flood", "drop"),
-    ("Storm", "answer"),
-    ("End", "outro"),
-)
+# Bend values are semitones, one value per 1/64-note step.
+# Return to center after each scoop or dip so fresh stabs stay in tune.
+BENDS = {
+    0: (-.65, -.36, -.12, 0),
+    2: (0, -.20, -.48, 0),
+    8: (-.35, -.24, -.12, 0),
+    15: (0, .08, .35, .20),
+    16: (.12, .42, .70, .20),
+    17: (0, -.25, -.40, 0),
+    19: (0, -.24, -.45, 0),
+    24: (-.55, -.28, -.09, 0),
+    30: (0, .08, .32, .20),
+    31: (.12, .48, .46, 0),
+}
 
-# An original staccato C# minor riff: (step, semitones from C#). It leans on
-# the root with half-step and minor-third tension from D#, E and G#.
-CALL = (
-    ((0, 0), (2, 0), (3, 3), (5, 0), (6, 2), (8, 0), (10, -5), (11, 0),
-     (13, 3), (14, 2)),
-    ((0, 0), (2, 0), (3, 3), (5, 0), (6, 2), (8, 7), (10, 3), (11, 2),
-     (13, 0), (14, -2)),
-)
-ANSWER = (
-    ((0, 0), (1, 0), (3, 2), (4, 3), (6, 0), (7, -5), (9, 0), (11, 3),
-     (12, 2), (14, 0), (15, 2)),
-    ((0, 3), (1, 3), (3, 2), (4, 0), (6, 7), (8, 3), (10, 2), (12, 0),
-     (14, -2), (15, -5)),
-)
-
-# A bubbling acid line on the same C# groove. None is a rest.
-BUBBLE = (
-    (0, 0, 12, None, 0, 3, 0, 12, 0, 0, 7, None, 0, 12, 3, 2),
-    (0, 0, 12, None, 0, 3, 0, 12, 0, 0, 7, 8, 7, 3, 2, -2),
-)
-ACCENTS = ({0, 2, 7, 13}, {0, 2, 7, 11, 12})
-
-CHORDS = ((61, 64, 68), (57, 61, 64), (59, 63, 66), (61, 64, 68))  # C#m A B C#m
-
-
-def scene(section):
-    kick, snare, hats, lead, acid, pad = (Grid(ROWS, lane[3]) for lane in LANES)
-    for bar in range(4):
-        start = bar * 16
-        half = bar % 2
-
-        if section not in ("intro", "break"):
-            steps = range(0, 16, 4)
-            if section == "roll":
-                steps = (range(0, 16, 4), range(0, 16, 4), range(0, 16, 2),
-                         range(16))[bar]
-            for step in steps:
-                # The drive turns the falling square into a distorted boom.
-                kick.note(start + step, 0, KICK, 127, 2)
-
-        if section in ("groove", "drop", "answer", "outro"):
-            for step in (2, 6, 10, 14):
-                hats.note(start + step, 0, HAT, 110, OPEN)
-        if section in ("drop", "answer"):
-            for step in (4, 12):
-                snare.note(start + step, 0, SNARE, 104, 1)
-            for step in (1, 5, 9, 13):
-                hats.note(start + step, 0, HAT + 3, 70, CLOSED)
-
-        if section in ("drop", "answer") or (section == "outro" and bar < 2):
-            riff = ANSWER if section == "answer" else CALL
-            for step, interval in riff[half]:
-                velocity = 124 if step in (0, 8) else 108
-                lead.note(start + step, 0, LEAD + interval, velocity, .7)
-
-        if section != "outro" or bar < 2:
-            quiet = section in ("intro", "break")
-            for step, interval in enumerate(BUBBLE[half]):
-                if interval is None:
-                    continue
-                accent = step in ACCENTS[half]
-                velocity = (72 if accent else 40) if quiet else (122 if accent else 80)
-                acid.note(start + step, 0, ACID + interval, velocity, .8)
-
-        if section in ("intro", "break"):
-            for index, pitch in enumerate(CHORDS[bar]):
-                pad.note(start, index, pitch, 80, 15.5)
-    return [kick, snare, hats, lead, acid, pad]
+# Let the VCA envelope close the lead in 1 ms. Gate mode uses its own
+# smoothing, and the short stereo chorus taps still decay after note-off.
+LEAD_EDITS = {
+    "Sub Level": .83,
+    "Sub Width": .44,
+    "HPF Cutoff": 28.,
+    "Pulse Level": 1.,
+    "Pulse Width": .35,
+    "Noise Level": .06,
+    "Cutoff": 3200.,
+    "Resonance": .65,
+    "VCF Env Depth": .85,
+    "VCA Drive": 2.8,
+    "Env T1": .001,
+    "Env T4": .001,
+    "Env L2": .95,
+    "Env L3": .90,
+    "Gate VCA": 0,
+    "Chorus Mix": .74,
+    "Chorus Rate": 2.6,
+}
 
 
 def main():
-    instruments = (
-        ("MlaAlpha", alpha("Analog Kick", 1.)),
-        ("MlaAlpha", alpha("Noise Snare", .8)),
-        ("MlaAlpha", alpha("Noise Hat", .55)),
-        ("MlaAlpha", alpha("Gabber Lead", .55)),
-        ("MlaAlpha", alpha("Acid Line", .45)),
-        ("MlaAlpha", alpha("Velvet Strings", .42)),
-    )
-    scenes = [(name, scene(section)) for name, section in SCENES]
+    columns = 4
+    lead = Grid(ROWS, columns, controls=(("pitchbend", -8192, 8191),))
+    for start in range(0, ROWS, 32):
+        for phrase in PHRASES:
+            for index, (position, pitch, length) in enumerate(phrase):
+                row = int(position)
+                delay = position - row
+                column = round(delay * columns)
+                lead.note(start + row, column, pitch,
+                          118 if index == 0 else 108, length, delay)
+        for row, steps in BENDS.items():
+            lead.automate(start + row, 0, [round(step * 4096) for step in steps])
+
+    settings = alpha("Gabber Lead", .62, glide=.19, edits=LEAD_EDITS)
+    instruments = (("MlaAlpha", settings),)
+    lanes = (("Gabber Lead", "Gabber Lead", 1, columns, ()),)
+    scenes = (("Gabber Lead", (lead,)),)
     folder = Path(__file__).resolve().parents[1] / "mla_alpha_wedlock_style.mlaproj"
-    write(folder, BPM, ROWS, instruments, LANES, scenes)
+    write(folder, BPM, ROWS, instruments, lanes, scenes)
 
 
 if __name__ == "__main__":

@@ -60,7 +60,7 @@ set high, and Gabber Lead, Acid Line and the drums use that for grit.
 The [examples](../../examples/mla_alpha) use nothing but Mla Alpha, drums
 included. Alpha Tour plays every preset, Hoover Solo plays only the Hoover,
 Warehouse Signal is a gliding-hoover rave track, and the Wedlock-style demo
-is 179 BPM Dutch hardcore.
+is a single Gabber Lead pattern at 179 BPM.
 
 ## Edit parameters
 
