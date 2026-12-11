@@ -5449,6 +5449,28 @@ fn tui_beast_intro_matrix_row_19_starts_after_short_phrase() {
 }
 
 #[test]
+fn tui_space_debris_positions_start_on_their_matrix_rows() {
+    let loaded: result<SessionData, str8> = SessionCodec::load_project("examples/space_debris.mlaproj");
+    verify(loaded.is_ok());
+    var data: SessionData = loaded.unwrap();
+    verify(data.view.bpm == 125 && data.view.beats == 4 && data.library.matrix_steps == 2);
+    verify(data.view.copyright_notice != "");
+    for lane in 0..4 {
+        // Position 8 ends in a speed-15 slowdown (76 rows); position 9 breaks after 32 rows,
+        // its first row still at speed 15 (34 rows).
+        let slow: SongCover = data.library.song_cover(261, i32(lane));
+        let broken: SongCover = data.library.song_cover(262, i32(lane));
+        let next: SongCover = data.library.song_cover(279, i32(lane));
+        verify(slow.id == 29 + i32(lane) && slow.offset == 37);
+        verify(data.library.song_span(slow.id) == 38);
+        verify(broken.id == 33 + i32(lane) && broken.offset == 0);
+        verify(data.library.song_span(broken.id) == 17);
+        verify(next.id == 37 + i32(lane) && next.offset == 0);
+    }
+    data.release();
+}
+
+#[test]
 fn tui_analyzer_retains_subcolumn_impulses() {
     let samples: list<f64> = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
     let range: ScopeRange = analyzer_trace_range(samples, 0, 6, 20, 16);

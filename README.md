@@ -22,6 +22,9 @@ separate MIDI adaptation for comparison.
 The [Shadow of the Beast intro](plugins/mla_paula#examples) plays David
 Whittaker's disk 1 loading music with the game's own samples and sequence as
 Paula register frames on Mla Paula, with a credits and rights notice on opening.
+The [Space Debris project](plugins/mla_paula#examples) converts Captain's
+ProTracker module with its own samples: each song position is one pattern per
+channel, with register frames and the original ProTracker cells beside them.
 
 ## Build and run
 

@@ -76,6 +76,7 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(NAME startup_cli COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_cli_smoke.py" "$<TARGET_FILE:mlacker>")
 set_tests_properties(startup_cli PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 90)
 add_test(NAME beast_alignment COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p "test_beast_alignment.py")
+add_test(NAME space_debris_project COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p "test_space_debris_project.py")
 add_test(NAME versioning COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p "test_*version*.py")
 # Sampler-pad end to end runs when mla_drum has been built (./build.sh --plugins).
 set(MLA_DRUM_VST3 "${CMAKE_CURRENT_SOURCE_DIR}/build/plugins/VST3/Release/MlaDrum.vst3")

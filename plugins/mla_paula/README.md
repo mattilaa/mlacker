@@ -173,6 +173,32 @@ mlang pkg --config plugins/mla_paula/mlang.toml run test
   replacing the old six-frame rows that drifted across beats. There are
   68 channel patterns spanning 66 bars, about 2:28; the final pattern is
   two bars, with a short silent tail to finish the last bar.
+- [`examples/space_debris.mlaproj`](../../examples/space_debris.mlaproj):
+  Captain's (Markus Kaarlonen) ProTracker module *Space Debris*, in register
+  mode, with the module's own 17 samples and sequence.
+  `scripts/convert_protracker_mod.py` runs a ProTracker 2.3 replay over the
+  module tick by tick and records its Paula register writes, so sample offsets
+  (`9xx`), volume slides, tone portamento and vibrato play as on the machine.
+  The samples are laid out as chip memory (`Audio/Space Debris chip memory.wav`,
+  slot 1) and also kept as one WAV each. Each of the 42 song positions is
+  one pattern per channel (`Paula 1 L pos 08 pat 14`) with two tracks: the
+  Paula track's SYSEX cells, and a `PT` track without an instrument whose TEXT
+  column shows the original ProTracker cell (`F-2 05 A10`) on the row it
+  starts. (An instrument track would send that text to Mla Paula as a note,
+  which ends register mode.) Rows are sixteenth notes at 125 BPM, six frames
+  each. The 32- and 8-row positions after pattern breaks and position 8's
+  speed-15 ending (76 rows) start on their own matrix rows with a matrix row
+  of two pattern rows; position 9's first row, still at speed 15, is held
+  3 frames (60 ms) longer so it ends on a row. About 5:06. Its `A#3` notes
+  (period 120) play at the 124 floor, as on the machine. Level 0 dB,
+  otherwise the Beast captures' output settings. A credits and rights
+  notice shows on opening; the music is not covered by mlacker's license.
+  The module itself is not part of the repository; the converter reads it:
+
+  ```sh
+  scripts/convert_protracker_mod.py space_debris.mod examples/space_debris.mlaproj \
+      --title "Space Debris" --notice "$(cat notice.txt)"
+  ```
 - [`examples/amiga_beast_intro.mlaproj`](../../examples/amiga_beast_intro.mlaproj):
   an original tune in that style on four instances in note mode, one per
   channel, with synthesized 8-bit samples.
