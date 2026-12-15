@@ -115,6 +115,7 @@ For tests see [Tests](#tests).
 revision. Generated SDK sources and binaries stay under ignored `build/`.
 SDK license and usage notices remain in `build/deps/vst3sdk/LICENSE.txt` and
 `VST3_Usage_Guidelines.pdf`; preserve applicable notices when distributing.
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists everything in the installer.
 
 ## Developing MLang alongside mlacker
 

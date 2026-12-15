@@ -129,6 +129,14 @@ for tool in mlangd-mla mlang-format mlang-frontend-mla mlang-frontend mlangpkg; 
     chmod 755 "$stage/mlang/bin/$tool"
 done
 cp -f "$openssl_lib/libssl.a" "$openssl_lib/libcrypto.a" "$stage/mlang/lib/mlang/"
+# MLang up to 0.4.5 has a GPL-3.0 reverb that mlacker does not use; keep it out.
+dsp="$stage/mlang/share/mlang/modules/dsp"
+if [ -f "$dsp/reverb.mla" ]; then
+    rm -f "$dsp/reverb.mla"
+    sed -i '' '/dsp::reverb[;`]/d' "$dsp/mod.mla"
+fi
+mkdir -p "$stage/mlang/share/doc/mlacker"
+cp -R "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$root/licenses" "$stage/mlang/share/doc/mlacker/"
 bundle_dylibs "$stage/mlang"
 
 echo "[pkg] Staging mlacker and the plugins"
@@ -192,7 +200,16 @@ fill() {
 fill "$here/distribution.xml.in" > "$work/distribution.xml"
 fill "$here/resources/welcome.html" > "$work/resources/welcome.html"
 fill "$here/resources/conclusion.html" > "$work/resources/conclusion.html"
-cp "$root/LICENSE" "$work/resources/LICENSE.txt"
+# The license panel is in every package, whichever parts the user installs.
+{
+    cat "$root/LICENSE"
+    printf '\n\n'
+    cat "$root/THIRD_PARTY_NOTICES.md"
+    for text in "$root"/licenses/*.txt; do
+        printf '\n\n======== %s ========\n\n' "$(basename "$text" .txt)"
+        cat "$text"
+    done
+} > "$work/resources/LICENSE.txt"
 
 package="$out/mlacker-$version-macos-arm64.pkg"
 sign=()
