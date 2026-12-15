@@ -33,15 +33,21 @@ sweeps once per video frame, and maps parameters and CCs onto the registers.
   a gate toggled at full level freezes the envelope. **Hard Restart** (on
   by default) avoids both, as C64 players do.
 - **Filter.** 12 dB/octave, low-, band- and high-pass summed, 11-bit cutoff,
-  4-bit resonance. The **6581** follows its measured cutoff curve (flat at the
-  bottom, steep in the middle, a drop at FC 1024), its filter input saturates,
+  4-bit resonance. The **6581**'s cutoff is an S-shaped curve (flat at the
+  bottom, steep in the middle, a small drop at FC 1024), its filter input saturates,
   its voices sit on a DC offset that thumps with the envelope, and volume
-  writes click (the "$D418 digi" trick works). The **8580** is near linear,
+  writes click (the "$D418 digi" trick works). The **8580** is linear from
+  30 Hz to 12 kHz,
   more resonant and clean.
 - The chip runs at about 384 kHz (8× at 44.1/48 kHz) and is decimated
   through an 8th-order low-pass, so the raw waveforms alias little. The
   output is AC-coupled at 16 Hz like the C64's. By default it is mono on both
   channels; register programs can pan individual dry voices.
+
+The emulation is written for mlacker from the MOS 6581 data sheet and the
+chip's publicly documented behaviour. Its filter curves and analog levels are
+its own, not measurements of a particular chip, and it contains no code or
+tables from GPL emulators.
 
 ## Playing
 
