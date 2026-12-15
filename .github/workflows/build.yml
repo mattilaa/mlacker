@@ -23,7 +23,7 @@ jobs:
     name: Versioning checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Validate source and versioning behavior
         run: |
           python3 scripts/ci_version.py
@@ -41,7 +41,7 @@ jobs:
 
     steps:
       - name: Check out mlacker
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set CI build version
         run: python3 scripts/ci_version.py --build-number "$GITHUB_RUN_NUMBER" --github

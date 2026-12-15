@@ -64,7 +64,7 @@ jobs:
 
     steps:
       - name: Check out mlacker
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: ${{ inputs.release_tag && !inputs.candidate_sha && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
 
