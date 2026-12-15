@@ -1,7 +1,7 @@
 name: Release
 
 # Builds the macOS installer (.pkg) with mlacker, the Mla VST3 plugins and the
-# MLang toolchain from MLang's v0.4.4 release, and attaches it to a GitHub
+# MLang toolchain from MLang's v0.4.6 release, and attaches it to a GitHub
 # Release.
 #
 # version.txt holds MAJOR.MINOR.PATCH. Tags vMAJOR.MINOR.PATCH[.BUILD]
@@ -111,12 +111,12 @@ jobs:
           echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
           echo "CMAKE_PREFIX_PATH=$(brew --prefix llvm);$(brew --prefix openssl@3);$(brew --prefix zstd);$(brew --prefix z3);$(brew --prefix rapidjson)" >> "$GITHUB_ENV"
 
-      - name: Bootstrap (MLang v0.4.4 as subprojects/mlang, full toolchain)
+      - name: Bootstrap (MLang v0.4.6 as subprojects/mlang, full toolchain)
         id: mlang
         run: |
           ./bootstrap.sh --mlang-subproject \
             --mlang-repo https://github.com/mattilaa/mlang.git \
-            --mlang-branch v0.4.4 \
+            --mlang-branch v0.4.6 \
             --mlang-toolchain --no-agent-notes --no-build -y
           echo "commit=$(git -C subprojects/mlang rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
           echo "subject=$(git -C subprojects/mlang log -1 --format=%s)" >> "$GITHUB_OUTPUT"
@@ -201,7 +201,7 @@ jobs:
               printf '\n\n'
             fi
             echo "mlacker $VERSION for macOS (Apple silicon), with the Mla VST3 plugins and the MLang toolchain"
-            echo "(MLang v0.4.4 at [\`$MLANG_COMMIT\`](https://github.com/mattilaa/mlang/commit/$MLANG_COMMIT): $MLANG_SUBJECT)."
+            echo "(MLang v0.4.6 at [\`$MLANG_COMMIT\`](https://github.com/mattilaa/mlang/commit/$MLANG_COMMIT): $MLANG_SUBJECT)."
             echo
             echo "Open \`mlacker-$VERSION-macos-arm64.pkg\`. The installer asks where to install each part"
             echo "(defaults: \`~/.local\` for MLang, \`~/.local/bin\` for mlacker, \`~/.local/plugins/VST3\` for the plugins)"
