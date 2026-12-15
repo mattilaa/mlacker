@@ -467,7 +467,7 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
         float *outR = out.channelBuffers32[1];
 
         // Silent and nothing to do: exact zeros.
-        if(count == 0 && !pushed && rawCount_ == 0 && !anyGate() && mlasid_active__ptr_struct_Sid(dsp_) == 0) {
+        if(count == 0 && !pushed && rawCount_ == 0 && !(rawScore_ && rawGate_) && !anyGate() && mlasid_active__ptr_struct_Sid(dsp_) == 0) {
             std::fill(outL, outL + data.numSamples, 0.0f);
             std::fill(outR, outR + data.numSamples, 0.0f);
             out.silenceFlags = 3;
@@ -553,6 +553,7 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
     };
     static constexpr int kMaxItems = 4096;
     static constexpr int kMaxHeld = 128;
+    static constexpr int kMaxPacketFrames = 6; // One 1/16 row at 125 BPM
 
     Sid *dsp_ = nullptr;
     double sampleRate_ = 44100.0;
@@ -585,6 +586,8 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
         int bank = 0;
         bool gateReset = false;
         float pan = 0.0f;
+        int ringFreq = -1; // FREQ of the voice this one rings or syncs with
+        int volume = -1;   // $D418, or -1 to leave it
         std::array<uint8_t, 7> values{};
     };
     std::array<RegisterFrame, 64> rawFrames_{};
@@ -593,6 +596,9 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
     bool rawStopped_ = false;
     bool rawVoiceGuards_ = false;
     bool rawNeedsSettle_ = false;
+    bool rawScore_ = false;  // Notes show the score; they are not guards
+    bool rawGate_ = false;   // A score program may have a voice gated
+    int64_t rawEnd_ = 0;     // When the last score packet runs out
     int64_t sampleClock_ = 0;
 
     // --- Parameter plumbing -----------------------------------------------
@@ -686,6 +692,8 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
         rawStopped_ = false;
         rawVoiceGuards_ = false;
         rawNeedsSettle_ = false;
+        rawScore_ = false;
+        rawGate_ = false;
         written_.fill(-1);
         for(auto &voice : voices_)
             voice = PlayVoice{};
@@ -810,29 +818,34 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
 
     // Non-commercial SysEx, without F0/F7:
     // 7D 'MSID' 01, bank, count, step-us (3 little-endian 7-bit bytes), flags;
+    // ring source FREQ (3 seven-bit bytes) with flag 4, volume with flag 16;
     // each frame: gate-reset, high-bit mask, optional pan, register bytes.
     // This bypasses the keyboard player without changing saved parameter IDs.
     void registerFrames(const uint8 *p, uint32 size, int64_t at)
     {
         static constexpr uint8 magic[] = {0x7D, 'M', 'S', 'I', 'D', 1};
-        if(p == nullptr || size < 12 || size > 52 || std::memcmp(p, magic, sizeof(magic)) != 0)
+        if(p == nullptr || size < 12 || size > 76 || std::memcmp(p, magic, sizeof(magic)) != 0)
             return;
         for(uint32 i = 0; i < size; ++i)
             if(p[i] > 127)
                 return;
         const int bank = p[6], count = p[7];
         const int micros = p[8] | (p[9] << 7) | (p[10] << 14);
-        if(bank > 3 || count < 1 || count > 4 || micros < 1000 || micros > 100000 ||
-           (p[11] & ~3) || ((p[11] & 1) && bank != 0) || ((p[11] & 2) && bank == 3))
+        const bool ring = (p[11] & 4) != 0, score = (p[11] & 8) != 0, volume = (p[11] & 16) != 0;
+        if(bank > 3 || count < 1 || count > kMaxPacketFrames || micros < 1000 || micros > 100000 ||
+           (p[11] & ~31) || ((p[11] & 1) && bank != 0) || ((p[11] & 30) && bank == 3))
             return;
         const int n = bank == 3 ? 4 : 7;
         const bool stereo = (p[11] & 2) != 0;
         const int stride = n + 2 + (stereo ? 1 : 0);
-        if(size != static_cast<uint32>(12 + count * stride))
+        const int header = 12 + (ring ? 3 : 0) + (volume ? 1 : 0);
+        if(size != static_cast<uint32>(header + count * stride))
             return;
-        std::array<RegisterFrame, 4> decoded{};
+        if((ring && p[14] > 3) || (volume && p[header - 1] > 15))
+            return;
+        std::array<RegisterFrame, kMaxPacketFrames> decoded{};
         for(int f = 0; f < count; ++f) {
-            const uint8 *q = p + 12 + f * stride;
+            const uint8 *q = p + header + f * stride;
             if(q[0] > 1 || (bank == 3 && q[0]) || q[1] >= (1 << n) || (stereo && q[2] > 100))
                 return;
             RegisterFrame &frame = decoded[f];
@@ -843,7 +856,11 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
             for(int r = 0; r < n; ++r)
                 frame.values[r] = static_cast<uint8_t>(q[r + 2 + (stereo ? 1 : 0)] | (((q[1] >> r) & 1) << 7));
         }
-        if(!rawMode_ || rawStopped_ || (p[11] & 1)) {
+        if(ring)
+            decoded[0].ringFreq = p[12] | (p[13] << 7) | (p[14] << 14);
+        if(score)
+            decoded[0].volume = volume ? p[header - 1] : 15;
+        if(!rawMode_ || rawStopped_ || rawScore_ != score || (p[11] & 1)) {
             mlasid_reset__ptr_struct_Sid(dsp_);
             rawCount_ = 0;
             rawMode_ = true;
@@ -866,6 +883,11 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
         }
         if(rawCount_ + count > static_cast<int>(rawFrames_.size()))
             return;
+        rawScore_ = score;
+        if(score) {
+            rawGate_ = true;
+            rawEnd_ = at + static_cast<int64_t>(std::llround((count + 0.25) * sampleRate_ * micros / 1000000.0));
+        }
         for(int f = 0; f < count; ++f) {
             int position = rawCount_++;
             while(position > 0 && rawFrames_[position - 1].at > decoded[f].at) {
@@ -874,6 +896,16 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
             }
             rawFrames_[position] = decoded[f];
         }
+    }
+
+    // Let go of every voice of a score program, without the volume change
+    // (and its click) that ends a guarded program.
+    void releaseScore()
+    {
+        rawCount_ = 0;
+        rawGate_ = false;
+        for(int v = 0; v < kVoices; ++v)
+            poke(v * 7 + 4, std::max(0, written_[v * 7 + 4]) & ~1);
     }
 
     void apply(const Item &item)
@@ -973,9 +1005,10 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
 
     void noteOn(int pitch, int channel, float velocity)
     {
-        if(rawMode_ && pitch > 5) {
+        if(rawMode_ && (rawScore_ ? !rawGate_ : pitch > 5)) {
             // Ordinary keyboard playing leaves the register player and
-            // restores the instrument patch. Notes 0..5 are stop guards.
+            // restores the instrument patch. Notes 0..5 are stop guards, and
+            // a running score program owns every note.
             mlasid_reset__ptr_struct_Sid(dsp_);
             restart();
         }
@@ -984,7 +1017,7 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
         if(heldCount_ < kMaxHeld)
             held_[heldCount_++] = Held{static_cast<int16>(pitch), static_cast<int16>(channel), velocity};
         if(rawMode_) {
-            if(pitch >= 2)
+            if(!rawScore_ && pitch >= 2)
                 rawVoiceGuards_ = true;
             return;
         }
@@ -1031,6 +1064,11 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
     void noteOff(int pitch, int channel)
     {
         removeHeld(pitch, channel);
+        if(rawMode_ && rawScore_) {
+            if(heldCount_ == 0)
+                releaseScore();
+            return;
+        }
         if(rawMode_) {
             if(heldCount_ == 0) {
                 rawCount_ = 0;
@@ -1233,6 +1271,14 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
                     --rawCount_;
                     const int base = frame.bank * 7;
                     const int n = frame.bank == 3 ? 4 : 7;
+                    if(frame.volume >= 0)
+                        poke(24, frame.volume);
+                    if(frame.ringFreq >= 0) {
+                        // Voice 1 rings with voice 3, 2 with 1 and 3 with 2.
+                        const int source = (frame.bank + 2) % 3 * 7;
+                        poke(source, frame.ringFreq & 255);
+                        poke(source + 1, frame.ringFreq >> 8);
+                    }
                     if(frame.bank < 3)
                         set(kDspPan + frame.bank, frame.pan);
                     if(frame.bank < 3 && frame.gateReset)
@@ -1251,9 +1297,16 @@ class Processor final : public SingleComponentEffect, public IMidiMapping {
                     mlasid_settle__ptr_struct_Sid(dsp_);
                     rawNeedsSettle_ = false;
                 }
+                // A score program that sends no more frames lets go by itself,
+                // also when it was started in the middle of a note.
+                const bool running = rawScore_ && rawGate_;
+                if(running && now >= rawEnd_)
+                    releaseScore();
                 int32 end = to;
                 if(rawCount_ > 0)
                     end = static_cast<int32>(std::min<int64_t>(end, rawFrames_[0].at - sampleClock_));
+                if(running && rawGate_)
+                    end = static_cast<int32>(std::min<int64_t>(end, rawEnd_ - sampleClock_));
                 for(int32 i = from; i < end; ++i) {
                     float right = 0.0f;
                     outL[i] = mlasid_process__ptr_struct_Sid_ptr_f32(dsp_, &right);

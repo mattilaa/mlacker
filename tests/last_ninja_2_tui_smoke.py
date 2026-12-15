@@ -29,81 +29,107 @@ def wait_for_credits(tui, timeout=20.0):
     raise AssertionError((f"Project credits did not appear within {timeout}s", missing, frame[-6000:]))
 
 
+LANES = ["Bass", "Sub bass", "Lead", "Arp", "Kick", "Snare"]
+BARS, ROWS, FRAMES = 177, 16, 6
+
+
 def inspect_score(document):
+    """Check the arrangement. Returns the fingerprint of what it plays and the
+    names of the bass lane's patterns, bar by bar."""
     records = document["records"]
-    assert records[3] == ["integer", 188]
-    assert records[27:29] == [["integer", 0], ["integer", 1]]
-    assert records[31] == ["integer", 93]
-    params = {records[32 + i * 2][1]: records[33 + i * 2][1] for i in range(93)}
-    assert params[101] == params[102] == params[119] == 0.0
-    at = 32 + 93 * 2
-    assert records[at:at + 3] == [["integer", 3], ["integer", 357], ["integer", 356]]
+    assert records[3] == ["integer", 125]
+    values = [value for _, value in records]
+    # Every lane has an Mla SID of its own, with the same patch.
+    assert values[27:29] == [0, len(LANES)]
+    at = 29
+    for slot in range(1, len(LANES) + 1):
+        assert values[at] == slot and values[at + 1].endswith("MlaSid.vst3") and values[at + 2] == 93
+        params = dict(zip(values[at + 3:at + 189:2], values[at + 4:at + 189:2]))
+        assert params[101] == params[102] == params[119] == 0.0
+        at += 3 + 2 * 93
+    count = values[at + 2]
+    assert values[at:at + 3] == [1, count + 1, count] and count < 200
     at += 3
-    decoded = [[0] * 25 for _ in range(17088)]
-    resets = [0] * 17088
-    pans = [[50] * 3 for _ in decoded]
-    guards = ["C--1", "C#-1", "D--1", "D#-1", "E--1", "F--1"]
-    for pattern in range(356):
-        group, bank = divmod(pattern, 4)
-        assert records[at][1] == pattern + 1
-        assert records[at + 1][1].startswith(f"V{bank + 1} " if bank < 3 else "Chip mix ")
+    patterns = {}
+    for pattern in range(1, count + 1):
+        assert values[at] == pattern
+        name = values[at + 1]
         at += 2
-        assert records[at + 8] == ["integer", 1]
+        assert values[at + 8] == 1
         at += 9
-        assert [r[1] for r in records[at + 6:at + 12]] == [1, 1, 2, 1, 0, 0]
+        lane = LANES.index(values[at])
+        assert name.startswith(LANES[lane].split()[0]) and len(name) <= 10
+        assert values[at + 1:at + 12] == [0, 100, 0, 0, 1, lane + 1, 1, 2, 1, 0, 0]
         at += 12
-        assert records[at] == ["integer", 48]
+        assert values[at] == ROWS
         at += 1
-        for row in range(48):
-            assert records[at] == ["integer", 7]
-            at += 1
-            cells = [r[1] for r in records[at:at + 7]]
-            at += 7
-            absolute = group * 48 + row
-            assert cells[1:5] == ([guards[2 * bank + absolute % 2], "1", "1.02", "0.00"] if bank < 3 else [""] * 4)
-            assert cells[5] == "7D"
-            message = [0x7D] + [int(value, 16) for value in cells[6].split()]
-            n = 4 if bank == 3 else 7
-            stride = n + 2 + int(bank < 3)
-            assert message[:8] == [0x7D, 0x4D, 0x53, 0x49, 0x44, 1, bank, 4]
-            assert len(message) == 12 + 4 * stride
-            assert message[8] | message[9] << 7 | message[10] << 14 == 19947
-            assert message[11] == int(absolute == 0 and bank == 0) | (2 if bank < 3 else 0)
-            for f in range(4):
-                q = message[12 + f * stride:12 + (f + 1) * stride]
-                index = absolute * 4 + f
-                assert q[0] in (0, 1) and q[1] < 1 << n
-                resets[index] |= q[0] << bank
-                offset = 2
-                if bank < 3:
-                    assert q[2] in (30, 50, 70)
-                    pans[index][bank] = q[2]
-                    offset += 1
-                for register in range(n):
-                    decoded[index][bank * 7 + register] = q[offset + register] | ((q[1] >> register & 1) << 7)
-    assert records[at:at + 90] == [["integer", 89]] + [["integer", row * 4 + 1] for row in range(89)]
-    matrix = records.index(["string", "SONG_MATRIX"]) + 1
-    assert records[matrix] == ["integer", 3]
-    matrix += 1
-    for lane in range(1, 4):
-        assert records[matrix:matrix + 90] == [["integer", 89]] + [["integer", row * 4 + lane + 1] for row in range(89)]
-        matrix += 90
-    assert pans[193][:2] == [30, 70]
-    assert pans[1][2] == 30
-    for frame, pan in zip(decoded, pans):
-        for voice in range(3):
-            if frame[voice * 7 + 4] & 0x80:
-                assert pan[voice] == 50
-    canonical = b"".join(bytes(frame) + bytes([reset]) for frame, reset in zip(decoded, resets))
-    assert decoded[0][24] == 15  # No artificial video lead-in.
-    assert decoded[1][18] & 1  # Intro gate within the first row.
-    assert len(decoded) == 17088
-    assert decoded[1][14:16] == [0x6B, 0x2F]  # Reference's first F5 octave band.
-    assert decoded[193][0:2] == [0xED, 0x05]  # First in-game bass entry at 3.85 s.
-    assert decoded[193][7:9] == [0xF6, 0x02]
-    assert decoded[16911][24] == 1 and decoded[16912][24] == 0
-    assert any(frame[11] == 0x15 or frame[18] == 0x15 for frame in decoded)  # Coupled ring modulation.
-    return hashlib.sha256(canonical).hexdigest()
+        rows = []
+        for row in range(ROWS):
+            assert values[at:at + 2] == [7, str(row)]
+            rows.append(values[at + 2:at + 8])
+            at += 8
+        patterns[pattern] = lane, name, rows
+    assert len({(lane, str(rows)) for lane, _, rows in patterns.values()}) == count  # No duplicates.
+    assert len({name for _, name, _ in patterns.values()}) == count
+    matrix = [values[at + 1:at + 1 + BARS]]
+    assert values[at] == BARS
+    at = values.index("SONG_MATRIX") + 1
+    assert values[at] == len(LANES) - 1
+    at += 1
+    for _ in LANES[1:]:
+        assert values[at] == BARS
+        matrix.append(values[at + 1:at + 1 + BARS])
+        at += 1 + BARS
+    assert {p for order in matrix for p in order} - {0} == set(patterns)
+    assert values[values.index("MATRIX_GRID") + 1] == ROWS
+
+    # voice -> frame -> (retrigger, pan, seven registers, volume)
+    voices = [[None] * (BARS * ROWS * FRAMES) for _ in range(3)]
+    sounding = [set() for _ in LANES]
+    for lane, order in enumerate(matrix):
+        held = 0.0  # Row until which the lane's last note sounds.
+        for bar, pattern in enumerate(order):
+            if not pattern:
+                continue
+            assert patterns[pattern][0] == lane
+            for row, cells in enumerate(patterns[pattern][2]):
+                at = bar * ROWS + row
+                if cells[0]:
+                    assert cells[1] == "100" and cells[3] == "0.00" and at >= held
+                    held = at + float(cells[2])
+                if not cells[5]:
+                    assert cells == [""] * 6 and at >= held
+                    continue
+                assert cells[4] == "7D" and at < held  # Registers play under a note.
+                message = [0x7D] + [int(value, 16) for value in cells[5].split()]
+                assert message[:6] == [0x7D, 0x4D, 0x53, 0x49, 0x44, 1]
+                voice, frames, flags = message[6], message[7], message[11]
+                assert message[8] | message[9] << 7 | message[10] << 14 == 20000
+                assert frames == FRAMES and flags & 11 == 10
+                header = 12 + 3 * bool(flags & 4) + bool(flags & 16)
+                volume = message[header - 1] if flags & 16 else 15
+                assert len(message) == header + 10 * frames
+                for frame in range(frames):
+                    retrigger, mask, pan, *low = message[header + frame * 10:header + (frame + 1) * 10]
+                    registers = [value | (mask >> bit & 1) << 7 for bit, value in enumerate(low)]
+                    assert registers[4] & 1 and pan in (30, 50, 70)
+                    if registers[4] & 0x80:
+                        assert pan == 50  # Percussion is centred.
+                    if registers[4] & 4:
+                        assert flags & 4  # Ring modulation brings its source.
+                    index = at * FRAMES + frame
+                    assert voices[voice][index] is None  # One lane at a time plays a voice.
+                    voices[voice][index] = retrigger, pan, *registers, volume
+                sounding[lane].add(at)
+    assert all(sounding)
+    assert voices[2][0][2:4] == (0x6B, 0x2F)  # Reference's first F5 octave band.
+    assert voices[0][192][2:4] == (0xED, 0x05)  # First in-game bass entry, at bar 3.
+    assert voices[1][192][2:4] == (0xF6, 0x02)
+    assert voices[0][192][1] == 30 and voices[1][192][1] == 70  # Bass left, sub bass right.
+    assert max(max(lane) for lane in sounding) == 2818  # The fade ends there.
+    canonical = b"".join(bytes([voice, *(frame or (255,))]) for voice in range(3) for frame in voices[voice])
+    names = [patterns[pattern][1] if pattern else "" for pattern in matrix[0]]
+    return hashlib.sha256(canonical).hexdigest(), names
 
 
 def main():
@@ -113,8 +139,8 @@ def main():
         shutil.copytree(source, project)
         path = project / "Project.mlack"
         document = json.loads(path.read_text())
-        fingerprint = inspect_score(document)
-        assert fingerprint == "cc924dc044c213ea41a210d967faaf6294f1f26b0913beedcca950d63890d409"
+        fingerprint, bass = inspect_score(document)
+        assert fingerprint == "30a1ad6b1e1da35e45ab47cbe5138d47a66c0d9a814bfcd08ba51a1b9a4c9c2b"
         print("Reference program SHA-256:", fingerprint, flush=True)
         for record in document["records"]:
             if record[0] == "string" and record[1].endswith("MlaSid.vst3"):
@@ -128,7 +154,7 @@ def main():
                 tui.send(b"\x1b", 0.3)
                 if repeat == 0:
                     tui.send(b"M", 0.3)
-                    tui.send(b"j" * 20, 0.3)
+                    tui.send(b"j" * 40, 0.3)
                 started = time.monotonic()
                 frame = tui.send_until(b" ", b"PLAY", timeout=4.0)
                 assert b"PLAY" in frame and time.monotonic() - started < 2.0
@@ -139,7 +165,11 @@ def main():
                     tui.send(b"\x1b", 0.2)
                     tui.read(4.0)
                     frame = tui.send(b"M", 0.3)
-                    assert b"PLAY" in frame and b"01:20" in frame, frame[-6000:]
+                    # Playback started at bar 41 and is two to four bars on. The
+                    # editor shows the bass pattern of the bar that plays.
+                    assert bass[40] not in bass[42:45]
+                    assert b"PLAY" in frame and any(f" {name} ".encode() in frame.split(b"Pattern / ")[-1][:40]
+                                                    for name in bass[42:45]), frame[-6000:]
                     tui.send(b"M", 0.2)
                 started = time.monotonic()
                 frame = tui.send_until(b" ", b"STOP", timeout=4.0)

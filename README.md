@@ -17,7 +17,7 @@ The [Turbo OutRun projects](examples/turbo_outrun) include the C64 loading music
 and title tune for Mla SID, with song credits and a copyright notice on opening.
 The [Last Ninja 2 project](examples/last_ninja_2) recreates Matt Gray's Central
 Park in-game performance with the original SID register sequence, voice balance
-and percussion via Mla SID. It includes a copyright notice on opening and a
+and percussion, each sound on its own Mla SID and mixer channel. It includes a copyright notice on opening and a
 separate MIDI adaptation for comparison.
 The [Shadow of the Beast intro](plugins/mla_paula#examples) plays David
 Whittaker's disk 1 loading music with the game's own samples and sequence as

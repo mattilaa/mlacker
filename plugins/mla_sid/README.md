@@ -159,22 +159,23 @@ next is the classic C64 drum or "noise attack" lead.
 ## Timed SID register programs
 
 Mla SID also accepts non-commercial MIDI SysEx register-frame packets, used by
-the [Central Park reference project](../../examples/last_ninja_2). They bypass
-the keyboard player and drive all three oscillators of one chip with complete
-eight-bit register values. The existing 93 parameters and their IDs are
+the [Central Park project](../../examples/last_ninja_2). They bypass the keyboard
+player and drive the oscillators of one chip with complete eight-bit register
+values. The existing 93 parameters and their IDs are
 unchanged. Output, Chip, Clock and Hard Restart remain the DSP settings.
 
 Without the MIDI F0/F7 delimiters, a packet is:
 
 ```
-7D 4D 53 49 44 01 bank count us0 us1 us2 flags [frame ...]
+7D 4D 53 49 44 01 bank count us0 us1 us2 flags [ring0 ring1 ring2] [volume] [frame ...]
 ```
 
-`bank` is 0–3, addressing registers 0–6, 7–13, 14–20 or 21–24. `count` is 1–4.
+`bank` is 0–3, addressing registers 0–6, 7–13, 14–20 or 21–24. `count` is 1–6.
 The three little-endian seven-bit `us` bytes give the frame interval in
 microseconds (1,000–100,000). Flag 1 resets the chip and queued frames and is
 valid only on bank 0. Flag 2 adds per-frame stereo placement on voice banks
-0–2; flags may combine to 3. Each frame holds a gate-reset byte (0/1), a
+0–2. Flags 4, 8 and 16, also for banks 0–2, are described under
+[Score programs](#score-programs). Flags may be added together. Each frame holds a gate-reset byte (0/1), a
 high-bit mask, an optional pan byte, and seven low-seven-bit register bytes
 (four on bank 3). Pan runs from 0 (left) through 50 (centre) to 100 (right).
 Without flag 2, the voice is centred. Pan changes are smoothed; the shared
@@ -186,7 +187,7 @@ frame's envelope and final control value, preserving same-frame retriggers.
 The first frame sounds at the SysEx event's sample offset; later frames remain
 sample-timed across audio blocks. A fixed queue holds up to 64 frames. Invalid
 packets are ignored without changing an active program. All payload bytes
-must be seven-bit MIDI data; a packet is at most 52 bytes before F0/F7.
+must be seven-bit MIDI data; a packet is at most 76 bytes before F0/F7.
 
 While this player is active, notes 0–5 act as silent stop guards. Pairs 0/1,
 2/3 and 4/5 belong to voices 1, 2 and 3 respectively. Once a guard above 1 is
@@ -198,6 +199,20 @@ volume; shared-register packets override that default during matrix playback.
 On a fresh start, output filters settle to the initial mixer DC after all
 same-timestamp register banks are applied, preventing a 6581 startup click.
 Later volume writes retain their normal DAC behavior.
+
+### Score programs
+
+Flag 8 marks a program that plays one voice per plug-in, so that a song can
+give each of its sounds an instrument and a mixer channel. Its notes are not
+guards: they show the pitches being played, anywhere on the keyboard, and
+releasing the last one releases the voice. The voice is also released when
+packets stop arriving, so a pattern can be started in the middle of a note.
+Chip volume is 15, or the volume byte (0–15) that flag 16 adds to the header.
+A note played once the program has stopped returns to the keyboard player.
+
+Ring modulation and hard sync need a second oscillator of the same chip. Flag 4
+adds the 16-bit FREQ of the voice's source (low seven bits, middle seven, top
+two) to the header; the source runs silently from the packet's first frame.
 An ordinary keyboard note above 5 leaves this player, resets the chip and
 restores the patch. Register playback state is transient; the score stores
 the packets themselves.

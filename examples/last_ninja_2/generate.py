@@ -7,15 +7,22 @@ during generation. The native project has no external music/player dependency.
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import struct
 
 SOURCE_SHA256 = "7686b46aada0a107dd9717b47e76209acca9e47b92a6ea10657fcbd63f24588a"
-BPM = 188
-FRAMES_PER_ROW = 4
-PATTERN_ROWS = 48
+# The player steps every six video frames: 1/16 notes at 125 BPM.
+BPM = 125
+FRAMES_PER_ROW = 6
+PATTERN_ROWS = 16  # One bar
+BAR_FRAMES = PATTERN_ROWS * FRAMES_PER_ROW
 FRAME_MICROS = round(15 / BPM / FRAMES_PER_ROW * 1_000_000)
-PLAYER_FRAMES = 16960
+PLAYER_FRAMES = 1 + 177 * BAR_FRAMES
+CLOCK = 985248  # PAL
+# Each sound of the score has its own matrix lane, Mla SID and mixer channel.
+LANES = ["Bass", "Sub bass", "Lead", "Arp", "Kick", "Snare"]
+NOTES = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"]
 MAGIC = [0x7D, 0x4D, 0x53, 0x49, 0x44, 1]
 NOTICE = (
     "Last Ninja 2 - Central Park (in-game)\n"
@@ -68,10 +75,9 @@ def trace(data):
         memory.writes = []
         call(play)
         frames.append((memory[0xD400:0xD419], memory.writes))
-    quantum = PATTERN_ROWS * FRAMES_PER_ROW
-    while len(frames) % quantum:
-        frames.append((frames[-1][0].copy(), []))
-    return frames
+    # The first call only sets the player up. Every note starts on a multiple
+    # of six frames after it, which puts it on a row.
+    return frames[1:]
 
 
 def placements(frames, width):
@@ -104,24 +110,171 @@ def placements(frames, width):
     return result
 
 
-def packet(frames, bank, reset=False, pans=None):
-    micros = FRAME_MICROS
-    result = MAGIC + [bank, len(frames), micros & 127, (micros >> 7) & 127,
-                      (micros >> 14) & 127, int(reset) | (2 if pans is not None and bank < 3 else 0)]
-    base = bank * 7
-    count = 4 if bank == 3 else 7
-    for index, (registers, writes) in enumerate(frames):
-        values = registers[base:base + count]
-        gate_reset = bank < 3 and bool(values[4] & 1) and any(
-            r == base + 4 and not value & 1 for r, value in writes
-        )
-        mask = sum((value >> 7) << index for index, value in enumerate(values))
-        result += [int(gate_reset), mask]
-        if pans is not None and bank < 3:
-            result += [pans[index][bank]]
-        result += [value & 127 for value in values]
-    assert len(result) <= 52 and all(0 <= value < 128 for value in result)
+def gestures(frames):
+    """Split the three voices into notes: (lane, voice, first frame, end frame)."""
+    result = []
+    for voice in range(3):
+        base = voice * 7
+        starts = [i for i, (registers, writes) in enumerate(frames)
+                  if registers[base + 4] & 1 and (i == 0 or not frames[i - 1][0][base + 4] & 1 or any(
+                      r == base + 4 and not value & 1 for r, value in writes))]
+        for begin, limit in zip(starts, starts[1:] + [len(frames)]):
+            end = begin
+            while end < limit and frames[end][0][base + 4] & 1:
+                end += 1
+            assert begin % FRAMES_PER_ROW == 0
+            controls = [f[0][base + 4] for f in frames[begin:end]]
+            attack_decay = frames[begin][0][base + 5]
+            # The ring pads stay on the lanes of their voices.
+            if voice == 0:
+                lane = "Bass"
+            elif attack_decay == 0x0B or (voice == 1 and attack_decay == 0x0F):
+                lane = "Sub bass"
+            elif voice == 1:
+                lane = "Lead"
+            elif any(c & 0x80 for c in controls):
+                # Both drums mix noise with a falling tone: a triangle's is
+                # the kick, a pulse's the snare.
+                lane = "Kick" if controls[0] & 0x10 else "Snare"
+            else:
+                lane = "Arp"
+            result.append((lane, voice, begin, end))
     return result
+
+
+ATTACK_MS = [2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000]
+
+
+def envelope_levels(frames, voice):
+    """The voice's envelope level (0-255) at the start of every frame."""
+    ticks = [ms * 1000 // 256 + 1 for ms in ATTACK_MS]
+    level, stage, elapsed, waited, gate = 0, "release", 0, 0, 0
+    base = voice * 7
+    levels = []
+    for registers, writes in frames:
+        levels.append(level)
+        control, attack_decay, sustain_release = registers[base + 4:base + 7]
+        if control & 1 and (not gate or any(r == base + 4 and not value & 1 for r, value in writes)):
+            stage = "attack"
+        elif not control & 1:
+            stage = "release"
+        gate = control & 1
+        left = CLOCK // 50
+        while left > 0:
+            rate = {"attack": attack_decay >> 4, "decay": attack_decay & 15, "release": sustain_release & 15}[stage]
+            until = ticks[rate] - elapsed
+            if until <= 0:
+                until += 32768
+            if left < until:
+                elapsed = (elapsed + left) % 32768
+                break
+            left, elapsed = left - until, 0
+            if stage == "attack":
+                waited = 0
+                level = min(level + 1, 255)
+                if level == 255:
+                    stage = "decay"
+                continue
+            waited += 1
+            if waited >= next(n for floor, n in ((93, 1), (54, 2), (26, 4), (14, 8), (6, 16), (-1, 30)) if level > floor):
+                waited = 0
+                if level and (stage == "release" or level != (sustain_release >> 4) * 17):
+                    level -= 1
+    return levels
+
+
+def carry_levels(frames, notes):
+    """Start slow attacks where the voice's previous note left the envelope.
+
+    On one chip a note begins at that level. On a lane of its own it would
+    begin at zero, so a five-second pad would fade in instead of sounding at
+    once. Its first frame rises at the rate that reaches the level in time.
+    """
+    levels = [envelope_levels(frames, voice) for voice in range(3)]
+    previous = {}
+    for lane, voice, begin, _ in notes:
+        register = voice * 7 + 5
+        rate = frames[begin][0][register] >> 4
+        level = levels[voice][begin]
+        if previous.get(voice, lane) != lane and rate > 4 and level:
+            lift = min(range(16), key=lambda r: abs(CLOCK / 50 / (ATTACK_MS[r] * 1000 // 256 + 1) - level))
+            frames[begin][0][register] = lift << 4 | frames[begin][0][register] & 15
+            print(f"{lane} at bar {begin / BAR_FRAMES + 1:.2f} starts at level {level}: attack {lift:X} for one frame")
+        previous[voice] = lane
+
+
+def packet(frames, voice, starts, pans):
+    """One row of one voice as an Mla SID score program packet."""
+    base = voice * 7
+    first = frames[0][0]
+    ring = any(registers[base + 4] & 4 for registers, _ in frames)
+    volume = first[24] & 15
+    result = MAGIC + [voice, len(frames), FRAME_MICROS & 127, (FRAME_MICROS >> 7) & 127, (FRAME_MICROS >> 14) & 127,
+                      2 | 8 | (4 if ring else 0) | (16 if volume != 15 else 0)]
+    if ring:
+        source = (voice + 2) % 3 * 7
+        frequency = first[source] + 256 * first[source + 1]
+        result += [frequency & 127, (frequency >> 7) & 127, frequency >> 14]
+    if volume != 15:
+        result += [volume]
+    for index, (registers, _) in enumerate(frames):
+        values = registers[base:base + 7]
+        mask = sum((value >> 7) << bit for bit, value in enumerate(values))
+        result += [int(starts and index == 0), mask, pans[index][voice]]
+        result += [value & 127 for value in values]
+    # mlacker's SYSEX cell holds 80 bytes, with 7D in the ID column.
+    assert len(result) <= 76 and all(0 <= value < 128 for value in result)
+    return result
+
+
+def note_name(registers, voice):
+    """The pitch a voice starts on. The register frames play it; this shows it."""
+    frequency = (registers[voice * 7] + 256 * registers[voice * 7 + 1]) * CLOCK / 2 ** 24
+    note = round(69 + 12 * math.log2(frequency / 440))
+    return f"{NOTES[note % 12]}{note // 12 - 1}"
+
+
+def arrange(frames, width):
+    """Cut every lane into bars. Equal bars share a pattern."""
+    pans = placements(frames, width)
+    silent = next(i for i, f in enumerate(frames) if f[0][24] & 15 == 0 and i > BAR_FRAMES)
+    bars = -(-silent // BAR_FRAMES)
+    rows = {lane: {} for lane in LANES}
+    notes = gestures(frames)
+    carry_levels(frames, notes)
+    for lane, voice, begin, end in notes:
+        for at in range(begin, end, FRAMES_PER_ROW):
+            if at >= silent:  # The original fade has reached zero.
+                break
+            stop = min(at + FRAMES_PER_ROW, end)
+            note = [""] * 4
+            if at == begin:
+                length = (min(end, -(-silent // FRAMES_PER_ROW) * FRAMES_PER_ROW) - begin) / FRAMES_PER_ROW
+                note = [note_name(frames[begin][0], voice), "100", f"{length:.2f}", "0.00"]
+            message = packet(frames[at:stop], voice, at == begin, pans[at:stop])
+            assert at // FRAMES_PER_ROW not in rows[lane]  # One note at a time in a lane.
+            ring = bool(message[11] & 4)
+            rows[lane][at // FRAMES_PER_ROW] = (*note, "7D", " ".join(f"{v:02X}" for v in message[1:])), ring
+    patterns, matrix = [], []
+    known = {}
+    counts = {}
+    for lane in LANES:
+        order = []
+        for bar in range(bars):
+            cells = [rows[lane].get(bar * PATTERN_ROWS + row) for row in range(PATTERN_ROWS)]
+            if not any(cells):
+                order.append(0)
+                continue
+            key = (lane, tuple(c[0] if c else None for c in cells))
+            if key not in known:
+                # Matrix cells show ten characters.
+                name = lane.split()[0] + (" pad" if any(c and c[1] for c in cells) else "")
+                counts[name] = counts.get(name, 0) + 1
+                patterns.append((lane, f"{name} {counts[name]}" if "pad" in name else f"{name} {counts[name]:02d}", key[1]))
+                known[key] = len(patterns)
+            order.append(known[key])
+        matrix.append(order)
+    return patterns, matrix
 
 
 def parameters():
@@ -139,59 +292,36 @@ def parameters():
 
 def project(frames, plugin, width=0.4):
     records = []
-    pans = placements(frames, width) if width else None
 
     def emit(*values):
         for value in values:
             records.append(["string" if isinstance(value, str) else "real" if isinstance(value, float) else "integer", value])
 
-    groups = len(frames) // (PATTERN_ROWS * FRAMES_PER_ROW)
-    patterns = groups * 4
+    arranged, matrix = arrange(frames, width)
+    patterns, bars = len(arranged), len(matrix[0])
     params = parameters()
     emit("MLACK", 1, 5, BPM, 4, 4, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0,
          0, 1, 60, 0, 1, 0, 0, 0, 0, 0, 0)
-    emit(0, 1, 1, plugin, len(params))
-    for key, value in sorted(params.items()):
-        emit(key, float(value))
-    emit(3, patterns + 1, patterns)
-    names = ["SID 1 Bass / drums", "SID 2 Lead / modulation",
-             "SID 3 Arp / percussion", "SID Volume / filter"]
-    guard_names = ["C--1", "C#-1", "D--1", "D#-1", "E--1", "F--1"]
-    for pattern in range(patterns):
-        group_index, bank = divmod(pattern, 4)
-        seconds = int(group_index * PATTERN_ROWS * 15 / BPM)
-        segment = frames[group_index * PATTERN_ROWS * 4:(group_index + 1) * PATTERN_ROWS * 4]
-        role = ["Bass", "Lead", "Arp", "Chip mix"][bank]
-        if bank < 3:
-            controls = [f[0][bank * 7 + 4] for f in segment]
-            if not any(c & 0xF0 for c in controls):
-                role = "Rest"
-            elif any(c & 0x80 for c in controls):
-                role = "Bass/drums" if bank == 0 else "Percussion"
-            elif any(c & 4 for c in controls):
-                role = "Ring lead"
-        prefix = f"V{bank + 1} " if bank < 3 else ""
-        emit(pattern + 1, f"{prefix}{role} {seconds // 60:02d}:{seconds % 60:02d}")
+    emit(0, len(LANES))
+    for slot in range(1, len(LANES) + 1):
+        emit(slot, plugin, len(params))
+        for key, value in sorted(params.items()):
+            emit(key, float(value))
+    emit(1, patterns + 1, patterns)
+    for pattern, (lane, name, rows) in enumerate(arranged):
+        emit(pattern + 1, name)
         emit(2, 0, 1, 0, 0, 1, 1, 0, 1)
-        emit(names[bank], 0, 100, 0, 0, 1, 1, 1, 2, 1, 0, 0)
+        emit(lane, 0, 100, 0, 0, 1, LANES.index(lane) + 1, 1, 2, 1, 0, 0)
         emit(PATTERN_ROWS)
-        for row in range(PATTERN_ROWS):
-            absolute = group_index * PATTERN_ROWS + row
-            group = frames[absolute * 4:absolute * 4 + 4]
-            cells = [str(row)]
-            message = packet(group, bank, reset=absolute == 0 and bank == 0,
-                             pans=pans[absolute * 4:absolute * 4 + 4] if pans is not None else None)
-            # Each parallel voice lane has its own overlapping stop guards.
-            guard = [guard_names[bank * 2 + absolute % 2], "1", "1.02", "0.00"] if bank < 3 else [""] * 4
-            cells += guard + ["7D", " ".join(f"{value:02X}" for value in message[1:])]
-            emit(len(cells), *cells)
-    emit(groups, *(row * 4 + 1 for row in range(groups)), "MIDI_LEARN", 0, "AUX_EFFECTS", 0)
+        for row, cells in enumerate(rows):
+            emit(7, str(row), *(cells or [""] * 6))
+    emit(bars, *matrix[0], "MIDI_LEARN", 0, "AUX_EFFECTS", 0)
     emit(*([1] * patterns), 0, 0, "TRACK_INSERTS", 0)
     for _ in range(patterns):
         emit(1, 0, 0, 0, 0)
-    emit(0, -1, "SAMPLER_PADS", 0, "SONG_MATRIX", 3)
-    for lane in range(1, 4):
-        emit(groups, *(row * 4 + lane + 1 for row in range(groups)))
+    emit(0, -1, "SAMPLER_PADS", 0, "SONG_MATRIX", len(LANES) - 1)
+    for order in matrix[1:]:
+        emit(bars, *order)
     emit("TRACK_OUTPUTS")
     for _ in range(patterns):
         emit(1, 0)
@@ -217,7 +347,7 @@ def main():
     parser.add_argument("--plugin", default="~/.local/plugins/VST3/MlaSid.vst3")
     parser.add_argument("--width", type=float, default=0.4, help="Musical voice spread, 0=mono .. 1=hard pan (default 0.4)")
     parser.add_argument("--output", type=Path,
-                        default=Path(__file__).resolve().parents[1] / "last_ninja_2_loading.mlaproj/Project.mlack")
+                        default=Path(__file__).resolve().parents[1] / "last_ninja_2_central_park.mlaproj/Project.mlack")
     args = parser.parse_args()
     if not 0 <= args.width <= 1:
         parser.error("--width must be between 0 and 1")
@@ -230,7 +360,7 @@ def main():
     lines = [json.dumps(record, ensure_ascii=False) for record in document["records"]]
     args.output.write_text('{\n  "format": "mlacker-project",\n  "version": 1,\n  "records": [\n    '
                            + ',\n    '.join(lines) + '\n  ]\n}\n')
-    print(f"Wrote {args.output}: {len(frames)} register frames, {len(frames) / 4 * 15 / BPM:.3f} seconds")
+    print(f"Wrote {args.output}: {len(frames) // BAR_FRAMES} bars at {BPM} BPM")
 
 
 if __name__ == "__main__":

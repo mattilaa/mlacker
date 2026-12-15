@@ -1,14 +1,13 @@
 # Last Ninja 2 — Central Park, reference performance
 
 ```sh
-build/cmake/bin/mlacker examples/last_ninja_2_loading.mlaproj
+build/cmake/bin/mlacker examples/last_ninja_2_central_park.mlaproj
 ```
 
 Escape dismisses the credits. **Shift+M**, then **Space**, plays the whole song
 from the matrix. Space in the pattern editor loops the selected pattern.
-Requires Mla SID built from this branch with register-frame
-protocol 1 (`./build.sh --plugins --install`). The earlier project folder name
-is retained for existing launch commands.
+Requires Mla SID 0.4.3 or later, which plays score programs
+(`./build.sh --plugins --install`).
 
 The source of truth is the supplied
 [Central Park in-game recording](https://www.youtube.com/watch?v=CoGFV_xxR64).
@@ -20,55 +19,52 @@ section order, timing or mix.
 ## Sequence, sound and mix
 
 The original player is traced offline into full eight-bit SID register frames.
-These play through **one Mla SID chip**, keeping all three voices coupled:
-their oscillator phases, ring modulation, pulse-width movement, glide ramps,
-envelopes, waveform changes and shared volume register remain together.
-The original voice programs set their relative levels; there are no extra
-quiet lead presets, doubled MIDI layers or independently scaled drum patches.
-The instrument's overall output is +4 dB with headroom in the checked render.
+Pulse-width movement, glide ramps, envelopes, waveform changes and ring
+modulation are the player's own. There are no extra lead presets, doubled MIDI
+layers or replacement drums.
 
-The snare uses the player's rapid alternation of noise and pulse with changing
-frequency and envelope, rather than a generic noise-only hit or a single noise
-attack followed by a fixed pulse tail. The actual lead, bass, arpeggio and
-percussion programs change roles as the original score plays.
+The original shares three voices between more than three sounds: one voice
+plays the arpeggio, the kick and the snare in turn. Here every sound has its
+own matrix lane, Mla SID instrument and mixer channel:
 
-The score runs for **5:40.85**, including a short silent ending. Playback begins
-with the original player, without the video's approximately 0.8-second lead-in.
-Its original volume fade reaches zero at approximately **5:37.34**. The first bass entry is around **0:03.85**.
+| Lane | Sound | SID voice | Placement |
+|------|-------|-----------|-----------|
+| Bass | Bass line, later with a noise attack on every note | 1 | 40% left; centred with the noise attack |
+| Sub bass | The same line below the bass | 2, and four hits on 3 | 40% right; centred with the noise attack |
+| Lead | Melody, echo arpeggios and a ring-modulated pad | 2 | 40% right |
+| Arp | Octave arpeggio and a ring-modulated pad | 3 | 40% left |
+| Kick | Falling triangle with a burst of noise | 3 | Centre |
+| Snare | Falling pulse alternating with noise | 3 | Centre |
 
-The sequencer's **188 BPM is a frame timing grid**, not a musical tempo claim.
-Four original PAL frames occupy each row; packets schedule the individual
-register frames inside it. The grid is about 0.018% faster than exact PAL,
-amounting to roughly 0.06 seconds over the tune. The original driver’s writes
-inside a frame are represented by its register state plus gate-reset markers;
-CPU-cycle offsets within that frame are not preserved. Mla SID's own chip
-model remains an approximation of the hardware. For comparison with the
-recording, start at matrix row 1: seeking reconstructs registers, but cannot
-reconstruct the previous oscillator phases and envelope history.
+Mute, pan, level and insert effects therefore apply to one sound. The song is
+**125 BPM**: the player steps every six video frames, which makes every note
+start and end on a 1/16 row. A row holds its six register frames, and the NOTE
+column shows the pitch they start on.
 
-The matrix has **89 rows and four parallel lanes**: SID voices 1–3 and the
-shared volume/filter registers. Each lane has its own 48-row pattern, giving
-356 patterns in total. Names identify the voice, its role in that section and
-the start time, for example `V1 Bass 00:03`, `V3 Percussion 00:42` and
-`Chip mix 00:03`. All four lanes feed the same coupled chip. There is no audio
-backing track, runtime 6502 emulator or external song dependency. The project
-is self-contained register data; musical note editing remains available in
-the separate MIDI adaptation.
+Each pattern is **one bar of 16 rows**. Bars that repeat exactly share a pattern,
+so the 177 bars need 157 patterns. The matrix has one row per bar and leaves a
+cell empty where a sound rests. The bass enters at bar 3. The original volume
+fade starts in bar 170 and reaches zero in bar 177, after about 5:38.
 
-Musical voices sit **40% left/right** (voices 1 and 3 left, voice 2 right).
-Complete percussion gestures are centred, including their alternating noise
-and pulse tails and falling-pitch kicks. Placement changes smoothly as a voice
-changes role. The shared filtered signal stays centred. Averaging left and
-right preserves the original mono mix; oscillator coupling and source levels
-are unchanged. Pass `--width 0` to generate the mono version.
+Frames are 20 ms apart, 0.25% slower than a PAL C64: about 0.8 seconds over the
+tune. Playback begins with the original player, without the video's lead-in.
 
-Each voice lane alternates its own pair of silent stop guards with a short
-overlap. Releasing a lane's guards clears its gate and queued writes; releasing
-all guards silences the chip. The shared lane carries the original volume
-fade. A single voice pattern can also be auditioned in the pattern editor.
-Normal keyboard notes above the six reserved guards leave the register player
-and restore the instrument patch. The 93 saved parameter IDs
-and existing keyboard/CC behavior remain compatible.
+Some details differ from three voices on one chip:
+
+- A sound's envelope starts at zero where the chip would continue from the
+  previous sound on that voice. With the usual 2 ms attack this is inaudible.
+  The pad at bar 59 has a five-second attack, so its first frame lifts the
+  envelope to the level it starts from on the chip.
+- Oscillators on different instruments keep their own phases, so low notes of
+  the bass and sub bass can add up a little differently.
+- Volume steps of the fade fall on rows, at most five frames from the original.
+
+Levels, tone and stereo width match a render of the original arrangement on one
+Mla SID: overall level within 0.1 dB, octave bands within 0.3 dB. Musical voices
+sit 40% left or right as before. Pass `--width 0` to the generator for mono.
+
+A sound can be auditioned alone in the pattern editor, from any row. Once
+playback stops, the instrument answers the keyboard with its own patch again.
 
 ## Credits and rights
 
@@ -94,18 +90,17 @@ python3 tests/last_ninja_2_tui_smoke.py build/cmake/bin/mlacker ~/.local/plugins
 
 The source SID SHA-256 is
 `7686b46aada0a107dd9717b47e76209acca9e47b92a6ea10657fcbd63f24588a`.
-The decoded register/gate-reset program SHA-256 is
-`cc924dc044c213ea41a210d967faaf6294f1f26b0913beedcca950d63890d409`,
-checked against an independent trace of the original player, without video
-lead-in padding. `--plugin` changes the saved bundle path; `--output` changes
-the project destination.
+The decoded register program SHA-256 is
+`30a1ad6b1e1da35e45ab47cbe5138d47a66c0d9a814bfcd08ba51a1b9a4c9c2b`,
+over every sounding frame's registers, retrigger, placement and volume.
+`--plugin` changes the saved bundle path; `--output` changes the project
+destination.
 
-The plugin tests cover silent 6581 pattern starts/restarts, timed frames,
-complete register bytes, queued-write cancellation on Stop, restart, malformed
-packets, stereo placement and mono compatibility, alongside the existing
-instrument tests. The project test checks the full program, source landmarks,
-parallel matrix alignment, centred percussion, responsive playback, pattern
-transitions and saved credits. No changes to
+The plugin tests cover score programs: rows of six frames, pitches as notes,
+release by note-off and at the end of the packets, chip volume and the ring
+source, alongside the guarded register programs. The project test checks the
+whole arrangement, source landmarks, unique patterns, centred percussion,
+responsive playback, pattern transitions and saved credits. No changes to
 `subprojects/mlang` are required.
 
 ## Separate MIDI adaptation

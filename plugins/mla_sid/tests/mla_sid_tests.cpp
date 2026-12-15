@@ -1050,6 +1050,85 @@ void testStereoRegisterFrames(const std::string &path)
     CHECK(rms(plugin.render(0.1).left) > 0.01);
 }
 
+void testScorePrograms(const std::string &path)
+{
+    const int a4 = static_cast<int>(std::lround(440.0 * 16777216.0 / 985248.0));
+    const std::array<uint8, 7> sine{static_cast<uint8>(a4 & 255), static_cast<uint8>(a4 >> 8), 0, 8, 0x11, 0, 0xF0};
+    const std::vector<std::array<uint8, 7>> row(6, sine);
+    auto packet = [](std::vector<uint8> p, int flags, std::vector<uint8> extra = {}) {
+        p[11] = static_cast<uint8>(p[11] | flags);
+        p.insert(p.begin() + 12, extra.begin(), extra.end());
+        return p;
+    };
+    // One row holds six frames. Its note is a pitch, not a guard, and the
+    // sound is the registers', whatever the note.
+    Instance plugin;
+    CHECK(plugin.open(path));
+    plugin.sysex(packet(registerPacket(0, row, 20000, false, 30), 8));
+    plugin.noteOn(81);
+    const Stereo first = plugin.render(0.12);
+    CHECK(std::fabs(zeroCrossingHz(first.left, at(0.05), at(0.11)) / 440.0 - 1.0) < 0.01);
+    CHECK(rms(first.left, at(0.05)) > 2.2 * rms(first.right, at(0.05)));
+    // The next row carries on under the held note, and note-off ends it
+    // without the 6581's volume click.
+    plugin.sysex(packet(registerPacket(0, row, 20000, false, 30), 8));
+    const double level = rms(plugin.render(0.1).left);
+    CHECK(level > 0.9 * rms(first.left, at(0.02)));
+    plugin.noteOff(81);
+    const Stereo tail = plugin.render(0.2);
+    CHECK(peak(tail.left) < 1.1 * peak(first.left, at(0.02), at(0.1)));
+    CHECK(peak(tail.left, at(0.1)) < 0.002);
+
+    // Started in the middle of a note there is no note-off: the voice goes
+    // when the packets do. The keyboard then plays the patch again.
+    plugin.sysex(packet(registerPacket(0, row, 20000, false, 50), 8));
+    CHECK(rms(plugin.render(0.12).left, at(0.02)) > 0.5 * level);
+    CHECK(peak(plugin.render(0.3).left, at(0.15)) < 0.002);
+    plugin.param(voice(0, kFilterField_), 0.0);
+    plugin.noteOn(57);
+    const Stereo keyboard = plugin.render(0.3);
+    CHECK(std::fabs(zeroCrossingHz(keyboard.left, at(0.1), at(0.3)) / 220.0 - 1.0) < 0.01);
+
+    // Flag 16 sets the chip volume; a packet without it plays at 15.
+    auto loudness = [&](std::vector<uint8> p) {
+        Instance chip;
+        CHECK(chip.open(path));
+        chip.param(kChip, 1.0);
+        chip.sysex(p);
+        return rms(chip.render(0.12).left, at(0.04));
+    };
+    const double full = loudness(packet(registerPacket(0, row, 20000, false, 50), 8));
+    const double soft = loudness(packet(registerPacket(0, row, 20000, false, 50), 8 | 16, {5}));
+    CHECK(std::fabs(soft / full - 5.0 / 15.0) < 0.02);
+
+    // Flag 4 runs the silent ring source: voice 2 rings with voice 1.
+    auto ringing = sine;
+    ringing[4] = 0x15;
+    const int source = a4 * 3 / 4;
+    const std::vector<std::array<uint8, 7>> ringRow(6, ringing);
+    auto ring = [&](int flags, std::vector<uint8> extra) {
+        Instance chip;
+        CHECK(chip.open(path));
+        chip.param(kChip, 1.0);
+        chip.sysex(packet(registerPacket(1, ringRow, 20000, false, 50), flags, extra));
+        const Stereo out = chip.render(0.12);
+        return tone(out.left, at(0.04), at(0.12), 440.0 * 1.75);
+    };
+    const double plain = ring(8, {});
+    const double ringed = ring(8 | 4, {static_cast<uint8>(source & 127), static_cast<uint8>((source >> 7) & 127),
+                                       static_cast<uint8>(source >> 14)});
+    std::printf("score programs: sum tone %.4f without a ring source, %.4f with\n", plain, ringed);
+    CHECK(ringed > 10.0 * plain);
+
+    // Wrong lengths and values are ignored: nothing plays.
+    const double nothing = loudness({0x7D});
+    std::printf("score programs: volume 15 rms %.4f, ignored %.6f\n", full, nothing);
+    CHECK(nothing < 0.01 * full);
+    CHECK(loudness(packet(registerPacket(0, row, 20000, false, 50), 8 | 16, {16})) < 1.01 * nothing);
+    CHECK(loudness(packet(registerPacket(0, row, 20000, false, 50), 8 | 4)) < 1.01 * nothing);
+    CHECK(loudness(packet(registerPacket(3, {{0, 0, 0, 15, 0, 0, 0}}), 8)) < 1.01 * nothing);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -1081,6 +1160,7 @@ int main(int argc, char **argv)
     testRegisterFrames(path);
     testRegisterStartSilence(path);
     testStereoRegisterFrames(path);
+    testScorePrograms(path);
     if(failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;
