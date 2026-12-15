@@ -199,9 +199,6 @@ mlang pkg --config plugins/mla_paula/mlang.toml run test
   scripts/convert_protracker_mod.py space_debris.mod examples/space_debris.mlaproj \
       --title "Space Debris" --notice "$(cat notice.txt)"
   ```
-- [`examples/amiga_beast_intro.mlaproj`](../../examples/amiga_beast_intro.mlaproj):
-  an original tune in that style on four instances in note mode, one per
-  channel, with synthesized 8-bit samples.
 
 These captures play through register-mode SysEx rather than MIDI note cells.
 All 5,362 captured note starts now fall on numbered sixteenth-note rows; no
